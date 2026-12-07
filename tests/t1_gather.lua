@@ -47,6 +47,7 @@ end)
 W.items[2447] = { name = "Peacebloom", q = 1, class = 7 }
 W.items[3356] = { name = "Kingsblood", q = 1, class = 7 }
 W.items[2835] = { name = "Rough Stone", q = 1, class = 7 }
+W.items[765] = { name = "Silverleaf", q = 1, class = 7 }
 
 -- built-in spawn points for the test zone (world yards): 3 peacebloom, 1 silverleaf.
 -- 780,240 is map 0.42/0.61, 1000,0 is 0.5/0.5, 600,-300 is 0.6/0.7, 1200,200 is 0.433/0.4
@@ -358,6 +359,7 @@ end
 local plate = W.New("Frame", nil, UIParent)
 rawset(plate, "GetCenter", function() return 700, 500 end)
 rawset(plate, "GetEffectiveScale", function() return 1 end)
+rawset(plate, "IsForbidden", function() return false end)
 local oldPlates = _G.C_NamePlate
 _G.C_NamePlate = { GetNamePlateForUnit = function() return plate end }
 pos[1], pos[2] = 0.9, 0.1
