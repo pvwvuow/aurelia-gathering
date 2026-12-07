@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- The addon learns your server: a spawn point found empty three times where you never gathered is
+  left out of the red lines (saved, so it stays out). Seen up or gathered once, it is back.
+- A spot you gathered at before wins over a nearer one that was never seen up.
+- /agwhy shows how many spawn points are left out.
+
 ## 0.12.5
 
 - The name plate of the node the game picks is also read from its inner frame, and /agwhy says

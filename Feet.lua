@@ -116,6 +116,33 @@ local function NotLed(p)
   return nil
 end
 
+-- spawn points this server does not use: found empty MISS_SKIP times and never gathered there.
+-- Kept in the saved variables, so the red lines stop going where nothing ever grows. A point
+-- seen up or gathered once is a real spot again.
+local MISS_SKIP = 3
+local function PointId(p)
+  return format("%s:%d:%d", tostring(p.k), floor(p.x * 10000 + 0.5), floor(p.y * 10000 + 0.5))
+end
+local function Proven(p) return (p.n or 0) > 0 or (p.node ~= nil and (p.node.n or 0) > 0) end
+function ns.AddMiss(p)
+  if not ns.db then return end
+  ns.db.miss = ns.db.miss or {}
+  local id = PointId(p)
+  ns.db.miss[id] = (ns.db.miss[id] or 0) + 1
+end
+function ns.Misses(p)
+  local m = ns.db and ns.db.miss
+  return m and m[PointId(p)] or 0
+end
+function ns.Skipped(p)
+  if Proven(p) then return false end
+  return ns.Misses(p) >= MISS_SKIP
+end
+local function ClearMiss(p)
+  local m = ns.db and ns.db.miss
+  if m then m[PointId(p)] = nil end
+end
+
 -- the most valuable node that is up nearby (green) and the other ones (gray); with the red option
 -- the nearest spawn point when nothing is up
 local function Pick(map, px, py)
@@ -124,12 +151,15 @@ local function Pick(map, px, py)
   for _, p in ipairs(ns.Points(map)) do
     local st = ns.State(p)
     if st == "active" then
+      if ns.db.miss then ClearMiss(p) end
       if not NotLed(p) then
         local d = ns.Dist(map, px, py, p.x, p.y)
         if d <= MAX_RANGE then ups[#ups + 1] = { p = p, d = d, v = Value(p) } end
       end
-    elseif st ~= "gathered" and ns.Visible(p) and ns.RouteUsable(p, false) then
+    elseif st ~= "gathered" and ns.Visible(p) and ns.RouteUsable(p, false) and not ns.Skipped(p) then
+      -- a spot you gathered at before is a sure one: it wins over a nearer one never seen
       local d = ns.Dist(map, px, py, p.x, p.y)
+      if Proven(p) then d = d * 0.7 end
       if not dAny or d < dAny then any, dAny = p, d end
     end
   end
@@ -433,6 +463,7 @@ local function Update(force)
       for _, q in ipairs(ns.Points(map)) do
         if ns.State(q) ~= "active" and ns.Dist(map, q.x, q.y, target.x, target.y) <= 15 then
           ns.MarkGone(q)
+          ns.AddMiss(q)
         end
       end
       ns.MarkGone(target)
@@ -590,6 +621,11 @@ function ns.FeetWhy()
     end
     table.sort(list, function(a, b) return a.d < b.d end)
     out[#out + 1] = format("points on this map: %d, green now: %d", #pts, up)
+    local skipped = 0
+    for _, p in ipairs(pts) do
+      if ns.Skipped(p) then skipped = skipped + 1 end
+    end
+    out[#out + 1] = format("spawn points left out (found empty %d times, never gathered): %d", MISS_SKIP, skipped)
     for i = 1, min(#list, 8) do out[#out + 1] = list[i].t end
     if up == 0 then
       out[#out + 1] = "nothing is green: a node turns green when you point at its yellow dot on the minimap or"
