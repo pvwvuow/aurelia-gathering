@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.2
+
+- No more green ghosts. Starting to gather no longer marks a guessed point green (the point nearest
+  to you could be another one, which stayed green after the real one turned gray). Gathering now
+  grays every point of that spot, the built-in one and your own.
+- A world tooltip marks a node up only when one point of that kind is near you; the minimap tooltip
+  only matches points within a few pixels of the cursor.
+- When you stand on a green node for 4 seconds and gather nothing, it is taken as gone and the
+  guide lines move on to the next one. Green lasts 7 minutes (others may take the node).
+
 ## 0.11.1
 
 - Minimap: spawn points are small open frames, so the game's yellow tracking dot stays visible inside,

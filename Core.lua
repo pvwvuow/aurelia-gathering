@@ -489,6 +489,8 @@ end
 -- The cast names the node (UNIT_SPELLCAST_SENT target, or the tooltip under the mouse), the
 -- position is taken when the cast starts, the loot window gives the items and proves it was a
 -- world object. A failed cast (skill too low, interrupted) still marks the node on the map.
+-- Starting a cast does not mark any point green: the point nearest to you may be another one,
+-- and a green ghost would stay behind when the gathered node turns gray.
 local pending
 
 function ns.TooltipNode()
@@ -535,8 +537,6 @@ local function OnSent(unit, a, b, c)
   name = name or ns.TooltipNode()
   local map, x, y = ns.PlayerPos()
   pending = { kind = kind, name = name, guid = guid, map = map, x = x, y = y, at = GetTime() }
-  local def = ns.DefFor(name, nil, kind)
-  if def and map and ns.MarkSeen then ns.MarkSeen(map, x, y, def.key, 40) end
 end
 
 local function Matches(p, ...)
@@ -570,6 +570,8 @@ local function OnFailed(unit, ...)
   local def = ns.DefFor(p.name, nil, p.kind)
   if def and p.map and p.x then
     Record(p.map, p.x, p.y, def.key, p.kind, false)
+    -- the node is right there (you could not gather it): up, but no warning for your own cast
+    if ns.MarkSeen then ns.MarkSeen(p.map, p.x, p.y, def.key, 20, true) end
     ns.Changed()
   end
 end
