@@ -247,8 +247,20 @@ if not W.retail then
   local nx = ns.FeetTarget()
   W.ok(not nx or ns.Dist(1429, nx.x, nx.y, ft.x, ft.y) > 15, "nothing named there for 3 s: the red spot is passed over")
   W.eq(ns.State(rp), "gathered", "and grayed out as not up")
+  W.ok(ns.Misses(rp) >= 1, "the empty spot is remembered")
+  local proven = (rp.n or 0) > 0 or (rp.node and (rp.node.n or 0) > 0)
+  ns.AddMiss(rp)
+  ns.AddMiss(rp)
+  W.eq(ns.Skipped(rp), not proven, "found empty three times and never gathered: left out of the red lines")
   for q, v in pairs(spot) do ns.live[q] = v or nil end
   for q, v in pairs(keep) do ns.live[q] = v end
+  ns.live[rp] = nil
+  ns.MarkPoint(rp, true, "mini")
+  ns.UpdateFeet(true)
+  W.eq(ns.Misses(rp), 0, "seen up once: a real spot again")
+  ns.live[rp] = nil
+  for q, v in pairs(spot) do ns.live[q] = v or nil end
+  db.miss = nil
   _G.GetCVar = oldCV
   pos[1], pos[2] = 0.2, 0.9
   db.opt.feetRed = false
