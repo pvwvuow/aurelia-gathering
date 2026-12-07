@@ -124,7 +124,8 @@ W.eq(ns.SkillColor(85, 142), "green", "green")
 W.eq(ns.SkillColor(1, 142), "gray", "gray")
 W.eq(ns.SkillColor(150, 142), "red", "red")
 
--- pointing at a node in the world: tooltip line, and the node is up (green)
+-- some time later, pointing at a node in the world: tooltip line, and the node is up (green)
+W.tick(5)
 pos[1], pos[2] = 0.55, 0.30
 GameTooltip:Hide()
 GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
