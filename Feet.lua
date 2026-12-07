@@ -173,6 +173,18 @@ end
 -- on the node. That is its exact place on the screen, whichever way the camera looks.
 local function CursorAim()
   if not (GameTooltip and GameTooltip:IsShown()) then return nil end
+  -- the mouse must be on the world itself (a tooltip fading out while it is on a window is not)
+  local wf = rawget(_G, "WorldFrame")
+  if wf then
+    local foci, focus = rawget(_G, "GetMouseFoci"), rawget(_G, "GetMouseFocus")
+    local okF, fo
+    if type(foci) == "function" then
+      okF, fo = pcall(function() local t = foci() return type(t) == "table" and t[1] or nil end)
+    elseif type(focus) == "function" then
+      okF, fo = pcall(focus)
+    end
+    if okF and type(fo) == "table" and fo ~= wf then return nil end
+  end
   local okO, owner = pcall(function() return GameTooltip:GetOwner() end)
   owner = okO and owner or nil
   if not (owner == nil or owner == UIParent or owner == _G.WorldFrame) then return nil end
