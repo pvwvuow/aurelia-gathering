@@ -220,6 +220,23 @@ if not W.retail then
     if k == "SoftTargetInteract" then return "3" end
     if oldCV then return oldCV(k) end
   end
+  -- the green nodes near that spot would take the lines: out of the way for this check
+  local keep = {}
+  for _, q in ipairs(ns.Points(1429)) do
+    if ns.State(q) == "active" then keep[q] = ns.live[q] end
+  end
+  for q in pairs(keep) do ns.live[q] = nil end
+  local spot = {}
+  for _, q in ipairs(ns.Points(1429)) do
+    if ns.Dist(1429, q.x, q.y, ft.x, ft.y) <= 15 then
+      local c = false
+      if ns.live[q] then
+        c = {}
+        for k2, v2 in pairs(ns.live[q]) do c[k2] = v2 end
+      end
+      spot[q] = c
+    end
+  end
   pos[1], pos[2] = ft.x, ft.y
   ns.UpdateFeet(true)
   local rp, rup = ns.FeetTarget()
@@ -229,9 +246,8 @@ if not W.retail then
   local nx = ns.FeetTarget()
   W.ok(not nx or ns.Dist(1429, nx.x, nx.y, ft.x, ft.y) > 15, "nothing named there for 3 s: the red spot is passed over")
   W.eq(ns.State(rp), "gathered", "and grayed out as not up")
-  for _, q in ipairs(ns.Points(1429)) do
-    if ns.Dist(1429, q.x, q.y, ft.x, ft.y) <= 15 and ns.State(q) == "gathered" then ns.live[q] = nil end
-  end
+  for q, v in pairs(spot) do ns.live[q] = v or nil end
+  for q, v in pairs(keep) do ns.live[q] = v end
   _G.GetCVar = oldCV
   pos[1], pos[2] = 0.2, 0.9
   db.opt.feetRed = false
