@@ -1,0 +1,18 @@
+## Interface: 11509, 20506, 38002, 50504, 120105, 120107, 16001
+## Title: Aurelia: Gathering
+## Notes: Herbalism and Mining helper: every node on your map and minimap, which nodes still give skill, a session panel with items and gold per hour, and a Find Herbs / Find Minerals switch. /agather
+## Version: 0.9.0
+## Author: Aurelia
+## SavedVariables: AureliaGatherDB
+## IconTexture: Interface\AddOns\AureliaGather\media\aurelia
+## AddonCompartmentFunc: AureliaGather_OnAddonCompartmentClick
+## X-License: MIT
+## X-Website: https://github.com/pvwvuow/aurelia-gathering
+## X-CF-Name: Herbalism & Mining Tracker: Aurelia
+## Category: Professions
+
+Kit.lua
+Data.lua
+Core.lua
+Pins.lua
+UI.lua
