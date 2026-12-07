@@ -105,6 +105,9 @@ W.eq(#pts, builtin + (W.retail and 4 or 3), "built-in points plus the own nodes 
 local pb = ns.Nearest(1429, 0.42, 0.61, "peacebloom", 5)
 W.ok(pb, "the peacebloom point")
 W.eq(ns.State(pb), "gathered", "a gathered node is gray")
+-- the node lingers while you loot it and still names itself: the spot stays gray
+W.eq(ns.MarkSeen(1429, 0.42, 0.61, "peacebloom", 5, true, "soft"), nil, "a spot just gathered cannot turn green at once")
+W.eq(ns.State(pb), "gathered", "it stays gray")
 for _, p in ipairs(ns.Points(1429)) do
   W.ok(ns.State(p) ~= "active", "no point is green from gathering alone: " .. p.k)
 end
@@ -128,7 +131,7 @@ W.eq(ns.SkillColor(1, 142), "gray", "gray")
 W.eq(ns.SkillColor(150, 142), "red", "red")
 
 -- some time later, pointing at a node in the world: tooltip line, and the node is up (green)
-W.tick(5)
+W.tick(40)
 pos[1], pos[2] = 0.55, 0.30
 GameTooltip:Hide()
 GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
@@ -148,7 +151,9 @@ W.eq(ns.State(kb), "active", "a node you point at is up (green)")
 pos[1], pos[2] = 0.42, 0.61
 ns.RebuildCandidates()
 ns.UpdateMinimap()
-W.eq(ns.MinimapPinsShown(), W.retail and 2 or 3, "the nearby points are on the minimap")
+-- the built-in peacebloom at 0.5/0.5 is 326 yd away: in the view only when that is wide enough
+local third = (not W.retail and ns.ViewRadius() > 362) and 1 or 0
+W.eq(ns.MinimapPinsShown(), 2 + third, "the nearby points are on the minimap")
 
 -- world map pins
 local map = W.New("Frame", "WorldMapFrame", UIParent)
@@ -237,6 +242,39 @@ for _, n in ipairs(db.nodes[1429]) do
   if n.k == "earthroot" then er = n end
 end
 W.ok(er and ns.State(er) == "active", "a changed minimap tooltip is read again")
+-- a dot beside a built-in spawn point (the data does not know that spot): its own green frame
+-- right on the dot, and the spawn point beside it stays as it is
+if not W.retail then
+  local tolY = math.max(10, ns.ViewRadius() * 0.07)
+  local offx, offy = sl.x - 0.42, sl.y - 0.61
+  local bsl = ns.Nearest(1429, 1300 / 3000, 0.4, "silverleaf", 3)
+  W.ok(bsl and bsl.b, "the built-in silverleaf point")
+  local cx, cy = bsl.x + (tolY + 9) / 3000, bsl.y
+  pos[1], pos[2] = cx - offx, cy - offy
+  GameTooltip:ClearLines()
+  GameTooltip:AddLine("Silverleaf")
+  ns.PollMinimapTip()
+  local dot
+  for _, p in ipairs(ns.Points(1429)) do
+    if p.k == "silverleaf" and not p.b and ns.State(p) == "active" and ns.Dist(1429, p.x, p.y, cx, cy) < 3 then dot = p end
+  end
+  W.ok(dot, "a dot beside a spawn point gets its own green frame on the dot")
+  W.ok(ns.State(bsl) ~= "active", "and the spawn point beside it does not turn green")
+  -- gathering it: the dot (a few yards off) is this node, at the place you stand
+  gather("Silverleaf", 2366, { { 765, 1 } }, cx + 6 / 3000, cy)
+  local got = ns.Nearest(1429, cx + 6 / 3000, cy, "silverleaf", 1)
+  W.ok(got and got.n == 1, "the dot you gathered moves to where you stood")
+  W.eq(ns.State(got), "gathered", "and it is gray")
+  local greens = 0
+  for _, p in ipairs(ns.Points(1429)) do
+    if p.k == "silverleaf" and ns.State(p) == "active" and ns.Dist(1429, p.x, p.y, cx, cy) < 60 then greens = greens + 1 end
+  end
+  W.eq(greens, 0, "nothing of that kind stays green around a gathered node")
+  ns.cur.session.nodes = ns.cur.session.nodes - 1
+  ns.cur.session.herb = ns.cur.session.herb - 1
+  ns.cur.session.items[765] = nil
+  pos[1], pos[2] = 0.42, 0.61
+end
 GameTooltip:Hide()
 
 -- a rare node up nearby: warning and sound
@@ -277,6 +315,63 @@ W.eq(ns.cur.history[1].nodes, 5, "the old session is in the history")
 ns.DeleteMap(1429)
 W.eq(db.nodes[1429], nil, "a zone can be forgotten")
 W.eq(#ns.Points(1429), builtin, "the built-in points stay")
+
+-- a second click while the loot of the first is on its way: the gather still counts, and the
+-- second cast (it fails) does not turn the spot green again
+pos[1], pos[2] = 0.30, 0.80
+loot = { { 2447, 1 } }
+W.fire("UNIT_SPELLCAST_SENT", "player", "Peacebloom", "Cast-A", 2366)
+W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-A", 2366)
+W.fire("UNIT_SPELLCAST_SENT", "player", "Peacebloom", "Cast-B", 2366)
+W.fire("UNIT_SPELLCAST_FAILED", "player", "Cast-B", 2366)
+W.fire("LOOT_READY", false)
+loot = {}
+W.flush()
+W.eq(ns.cur.session.nodes, 1, "a second click during the loot does not lose the gather")
+local sp = ns.Nearest(1429, 0.30, 0.80, "peacebloom", 5)
+W.eq(sp and ns.State(sp), "gathered", "and the spot is gray")
+W.fire("UNIT_SPELLCAST_SENT", "player", "Peacebloom", "Cast-C", 2366)
+W.fire("UNIT_SPELLCAST_FAILED", "player", "Cast-C", 2366)
+W.eq(ns.State(sp), "gathered", "a click on the node you just gathered does not turn it green")
+
+-- interact targeting: the game names a node within its reach
+local oldUnitName, soft = _G.UnitName, nil
+_G.UnitName = function(u, ...)
+  if u == "softinteract" then return soft end
+  if oldUnitName then return oldUnitName(u, ...) end
+end
+W.tick(500)
+if not W.retail then
+  local sp2 = ns.Nearest(1429, 0.5, 0.5, "peacebloom", 3)
+  W.ok(sp2 and ns.State(sp2) ~= "active", "a spawn point that is not up")
+  pos[1], pos[2] = 0.5 + 25 / 3000, 0.5
+  soft = "Peacebloom"
+  ns.OnSoftTarget()
+  W.eq(ns.State(sp2), "active", "the spawn point in reach of the soft target turns green")
+  -- the node was not there but 40 yd from it: gathering it takes the guess along
+  gather("Peacebloom", 2366, { { 2447, 1 } }, 0.5 + 40 / 3000, 0.5)
+  W.eq(ns.State(sp2), "gathered", "a guessed point does not stay green when the node is gathered beside it")
+  ns.OnSoftTarget()
+  W.eq(ns.State(sp2), "gathered", "and the node fading away does not turn it green again")
+end
+-- the name plate of the soft target is the exact place on the screen: the lines end there
+local plate = W.New("Frame", nil, UIParent)
+rawset(plate, "GetCenter", function() return 700, 500 end)
+rawset(plate, "GetEffectiveScale", function() return 1 end)
+local oldPlates = _G.C_NamePlate
+_G.C_NamePlate = { GetNamePlateForUnit = function() return plate end }
+pos[1], pos[2] = 0.9, 0.1
+soft = "Silverleaf"
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), "aim", "the node the game has picked is led to on the screen")
+W.ok(#ns.FeetWhy() >= 6, "the report with a soft target")
+AureliaGatherCopyBox:Hide()
+soft = nil
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), nil, "no soft target and nothing up: no lines")
+_G.C_NamePlate = oldPlates
+_G.UnitName = oldUnitName
+ns.DeleteMap(1429)
 
 C_Map.GetPlayerMapPosition, C_Map.GetWorldPosFromMapPos = oldPos, oldWorld
 GetProfessions, GetProfessionInfo = oldProfs, oldInfo

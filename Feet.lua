@@ -6,6 +6,8 @@
 -- you come closer, and a glow marks the spot when you stand on it.
 -- Addons cannot draw in the 3D world: the lines sit where your character stands on the screen
 -- (/agather feet <offset> moves them) and point the way relative to where your character faces.
+-- The one exact place the game gives is the name plate of its interact target (the icon it puts
+-- above a herb or vein in reach): then the lines end right there on the screen.
 local ADDON, ns = ...
 local K = ns.K
 local sin, rad, sqrt, min, max, floor = math.sin, math.rad, math.sqrt, math.min, math.max, math.floor
@@ -26,6 +28,7 @@ local target, targetUp, targetMap, lastPick, acc = nil, false, nil, -1, 0
 local shown
 local arriveAt, arriveTarget
 local GONE_AFTER = 4 -- seconds on the spot with nothing to gather: the node is not there
+local aimNode = {}
 
 local function SetBlend(t)
   pcall(function() t:SetBlendMode("ADD") end)
@@ -114,6 +117,52 @@ local function Pick(map, px, py)
   return nil, false
 end
 
+-- the herb or vein the game's interact targeting has picked, and where its name plate (the
+-- icon above the node) is on the screen, from the feet
+local function PlatePos(plate)
+  if plate.IsForbidden and plate:IsForbidden() then return nil end
+  local cx, cy = plate:GetCenter()
+  return cx, cy, plate:GetEffectiveScale()
+end
+
+local function SoftAim()
+  local un = _G.UnitName
+  if not f or not un then return nil end
+  local ok, name = pcall(un, "softinteract")
+  local def = ok and ns.DefByName(name) or nil
+  if not def then return nil end
+  local NP = _G.C_NamePlate
+  if not (NP and NP.GetNamePlateForUnit) then return def end
+  local okP, plate = pcall(NP.GetNamePlateForUnit, "softinteract")
+  if not okP or type(plate) ~= "table" then return def end
+  local okC, x, y, s = pcall(PlatePos, plate)
+  if not okC or type(x) ~= "number" or type(y) ~= "number" or type(s) ~= "number" then return def end
+  if K.Secret(x) or K.Secret(y) or K.Secret(s) then return def end
+  local us = UIParent:GetEffectiveScale()
+  if type(us) ~= "number" or us <= 0 then us = 1 end
+  local fx, fy = f:GetCenter()
+  if not fx then
+    fx, fy = UIParent:GetCenter()
+    if fy then fy = fy + (tonumber(ns.db.opt.feetY) or -40) end
+  end
+  if not fx or not fy then return def end
+  return def, x * s / us - fx, y * s / us - fy
+end
+
+-- lead to the picked node on the screen? Not to a kind you hide or cannot gather yet, not to the
+-- node you just gathered (it lingers), and not when a more valuable node is up
+local function AimWanted(def)
+  aimNode.k, aimNode.kind = def.key, def.kind
+  if not ns.Visible(aimNode) then return false end
+  if ns.SkillGated() then
+    local rank = ns.Rank(def.kind)
+    if rank and rank < def.skill then return false end
+  end
+  if ns.gatherKey == def.key and time() - (ns.gatherAt or 0) < 6 then return false end
+  if not target then return true end
+  return Value(aimNode) >= Value(target)
+end
+
 function ns.FeetTarget() return target, targetUp end
 function ns.FeetShown() return shown end
 function ns.FeetOthers() return #others end
@@ -137,6 +186,31 @@ local function Others(map, px, py, w, h, face)
   for i = used + 1, #sec do sec[i]:Hide() end
 end
 
+-- the lines from the feet to the node on the screen, a pulse on it, its name under the feet
+local function DrawAim(def, ax, ay, now)
+  glow:Hide()
+  icon:Hide()
+  arriveTarget = nil
+  local tx, ty = ax, ay - 10
+  local len = sqrt(tx * tx + ty * ty)
+  local spread = min(16, max(4, len / 12))
+  local pulse = 0.5 + 0.5 * sin(now * 6)
+  Line(lineL, -spread, 0, tx, ty, 2, GREEN, 0.9)
+  Line(lineR, spread, 0, tx, ty, 2, GREEN, 0.9)
+  local s = 24 + 10 * pulse
+  tipGlow:SetSize(s, s)
+  tipGlow:SetVertexColor(GREEN[1], GREEN[2], GREEN[3], 0.45 + 0.45 * pulse)
+  tipGlow:ClearAllPoints()
+  tipGlow:SetPoint("CENTER", f, "CENTER", tx, ty)
+  tipGlow:Show()
+  label:ClearAllPoints()
+  label:SetPoint("CENTER", f, "CENTER", 0, -18)
+  label:SetText(ns.NodeName(def.key))
+  label:SetTextColor(GREEN[1], GREEN[2], GREEN[3], 1)
+  label:Show()
+  shown = "aim"
+end
+
 function ns.UpdateFeet(force)
   if not f then return end
   local o = ns.db.opt
@@ -147,6 +221,7 @@ function ns.UpdateFeet(force)
   local map, px, py = ns.PlayerPos()
   local face = ns.FacingAny()
   if not map or not face or Busy() then
+    arriveTarget = nil
     HideAll()
     return
   end
@@ -156,6 +231,16 @@ function ns.UpdateFeet(force)
     targetMap, lastPick = map, now
   end
   local w, h = ns.MapSize(map)
+  local sdef, ax, ay = SoftAim()
+  if sdef and ax and AimWanted(sdef) then
+    if target and w then
+      Others(map, px, py, w, h, face)
+    else
+      for _, t in ipairs(sec) do t:Hide() end
+    end
+    DrawAim(sdef, ax, ay, now)
+    return
+  end
   if not target or not w then
     HideAll()
     return
@@ -169,6 +254,8 @@ function ns.UpdateFeet(force)
   if dist <= ARRIVE then
     if arriveTarget ~= target then
       arriveTarget, arriveAt = target, time()
+    elseif sdef and sdef.key == target.k then
+      arriveAt = time() -- the game still names the node here
     elseif targetUp and time() - arriveAt >= GONE_AFTER and not Casting() then
       -- you stand on it and nothing could be gathered: gone (someone took it), lead to the next
       ns.MarkGone(target)
@@ -238,6 +325,7 @@ function ns.UpdateFeet(force)
 end
 
 -- /agwhy: why the guide lines show what they show (or nothing), as a copyable report
+local SRC = { mini = "minimap dot", soft = "soft target", tip = "world tooltip", fail = "failed cast", near = "near you" }
 function ns.FeetWhy()
   local o = ns.db.opt
   local out = {}
@@ -256,12 +344,14 @@ function ns.FeetWhy()
     local pts = ns.Points(map)
     local up, list = 0, {}
     for _, p in ipairs(pts) do
-      if ns.State(p) == "active" then
+      local st, age, src = ns.State(p)
+      if st == "active" then
         up = up + 1
         local d = ns.Dist(map, px, py, p.x, p.y)
         local why = (not ns.Visible(p) and "hidden kind") or (not ns.RouteUsable(p, false) and "skill too low")
           or (d > MAX_RANGE and "too far") or "ok"
-        list[#list + 1] = { d = d, t = format("  %s  %d yd  %s", ns.NodeName(p.k), floor(d + 0.5), why) }
+        list[#list + 1] = { d = d, t = format("  %s  %d yd  %s  (%s, %d s ago%s)", ns.NodeName(p.k), floor(d + 0.5), why,
+          SRC[src or ""] or "seen", age or 0, p.b and "" or ", own node") }
       end
     end
     table.sort(list, function(a, b) return a.d < b.d end)
@@ -271,6 +361,9 @@ function ns.FeetWhy()
       out[#out + 1] = "nothing is green: point at a yellow dot on the minimap (Find Herbs / Find Minerals on)"
     end
   end
+  local sdef, sx = SoftAim()
+  out[#out + 1] = "soft target: " .. (sdef and (ns.NodeName(sdef.key) .. (sx and ", its place on the screen is known" or ", no name plate"))
+    or "no herb or vein")
   out[#out + 1] = "target: " .. (target and (ns.NodeName(target.k) .. (targetUp and " (green)" or " (red)")) or "none")
     .. ",  shown: " .. tostring(shown or "nothing")
   K.CopyBox("Aurelia Gathering: guide lines", table.concat(out, "\n"))
