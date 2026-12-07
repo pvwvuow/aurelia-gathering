@@ -3,14 +3,23 @@
 -- so a point turns green (up now) when the game itself names the node: its tooltip when you point
 -- at the yellow dot on the minimap or at the node in the world, the soft target when you walk up
 -- to it, or the cast when you gather it. It turns gray when it has been gathered.
+-- Only the minimap dot tells where the node is (the cursor is on it). The soft target and the
+-- world tooltip only say that a node of that kind is near: the point they turn green is a guess,
+-- it lasts shorter and it goes gray with any gather of that kind near by.
 local ADDON, ns = ...
 local K = ns.K
 local cos, sin, abs = math.cos, math.sin, math.abs
 
 ns.SPAWNS = ns.SPAWNS or {}
 ns.RARE = { blacklotus = true, frostlotus = true, goldenlotus = true, manathistle = true, khoriumvein = true, titaniumvein = true }
-local SEEN_FOR = 420 -- seconds a node seen up stays green (someone else may take it)
+local SEEN_FOR = 420 -- seconds a node seen up on the minimap stays green (someone else may take it)
+local GUESS_FOR = 240 -- the same for a node whose place is a guess (soft target, world tooltip)
 local GATHERED_FOR = 900
+-- seconds after a gather in which that spot cannot turn green again: the node lingers while you
+-- loot it, its tooltip stays, a second click fails. All of that used to name it "up" again.
+local LOCK = 30
+local LOCK_MINI = 8 -- the same for the minimap dot (it is gone the moment the node is)
+local TWIN = 10 -- yards: an own node this close to a built-in point is that point
 
 local bounds, conts, builtin, merged = {}, {}, {}, {}
 local live = setmetatable({}, { __mode = "k" })
@@ -123,7 +132,7 @@ function ns.Points(map)
     local twin
     for i = 1, #bl do
       local p = bl[i]
-      if p.k == n.k and not p.node and ns.Dist(map, p.x, p.y, n.x, n.y) <= 20 then
+      if p.k == n.k and not p.node and ns.Dist(map, p.x, p.y, n.x, n.y) <= TWIN then
         twin = p
         break
       end
@@ -138,6 +147,13 @@ function ns.InvalidatePoints(map)
   if map then merged[map] = nil else wipe(merged) end
 end
 
+-- the point (built-in or own) that stands for one of your own nodes
+function ns.PointOf(map, n)
+  for _, p in ipairs(ns.Points(map)) do
+    if p == n or p.node == n then return p end
+  end
+end
+
 function ns.Nearest(map, x, y, key, maxY)
   local best, bd
   for _, p in ipairs(ns.Points(map)) do
@@ -150,6 +166,9 @@ function ns.Nearest(map, x, y, key, maxY)
 end
 
 -- live state ------------------------------------------------------------------------------------
+-- seen: when the game named the node up. src: how (mini = its dot on the minimap, the place is
+-- known; soft, tip, fail = a node of that kind was near you, the place is a guess).
+-- gathered: when you took it (or found it gone).
 function ns.State(p)
   local s = live[p]
   if not s then return nil end
@@ -157,7 +176,8 @@ function ns.State(p)
   if s.gathered and now - s.gathered < GATHERED_FOR and (not s.seen or s.seen <= s.gathered) then
     return "gathered", now - s.gathered
   end
-  if s.seen and now - s.seen < SEEN_FOR then return "active", now - s.seen end
+  local guess = s.src ~= nil and s.src ~= "mini"
+  if s.seen and now - s.seen < (guess and GUESS_FOR or SEEN_FOR) then return "active", now - s.seen, s.src end
   return nil
 end
 
@@ -174,28 +194,65 @@ local function Alert(p)
   K.Print(msg)
 end
 
--- returns the point and whether it was green already
-function ns.MarkSeen(map, x, y, key, maxY, quiet)
-  local p = ns.Nearest(map, x, y, key, maxY or 30)
-  if not p then return nil end
-  local was = ns.State(p) == "active"
+-- returns the point, whether it was green already, and true when the spot is locked (you
+-- gathered it a moment ago: whatever still names it is the node fading away)
+function ns.MarkPoint(p, quiet, src)
+  local now = time()
   local s = live[p] or {}
-  s.seen = time()
+  if s.gathered and now - s.gathered < (src == "mini" and LOCK_MINI or LOCK) then return nil, false, true end
+  local was = ns.State(p) == "active"
+  -- a place known from the minimap is not turned into a guess by a later look
+  if not (was and s.src == "mini") then s.src = src or "near" end
+  s.seen = now
   live[p] = s
   if not quiet and ns.RARE[p.k] and ns.db.opt.alerts then Alert(p) end
   return p, was
 end
 
--- the node you gathered: every point of that kind around you is gray now (the built-in point and
--- your own node of the same spot), so no green ghost stays behind
+function ns.MarkSeen(map, x, y, key, maxY, quiet, src)
+  local p = ns.Nearest(map, x, y, key, maxY or 30)
+  if not p then return nil end
+  return ns.MarkPoint(p, quiet, src)
+end
+
+-- the node you gathered. Every point of that kind at the spot is gray now (the built-in point
+-- and your own node). So is a point of that kind near by that was green: on a guess (the soft
+-- target or a tooltip named the node, not its place) up to 60 yd, from the minimap up to 25 yd
+-- (the cursor is never exactly on the dot). It was this node, and no green ghost stays behind.
+-- Dots you pointed at and never gathered are a few yards off: the ones of this spot are dropped,
+-- and a dot gathered for the first time moves to where you stand.
 function ns.MarkGathered(map, x, y, key)
   local now, any = time(), nil
+  ns.gatherKey, ns.gatherAt = key, now
+  local list = ns.db and ns.db.nodes[map]
+  if list then
+    local moved = false
+    for i = #list, 1, -1 do
+      local n = list[i]
+      if n.k == key then
+        local d = ns.Dist(map, x, y, n.x, n.y)
+        if (n.n or 0) == 0 and d <= 25 then
+          table.remove(list, i)
+          moved = true
+        elseif n.n == 1 and (n.s or 0) > 1 and d <= 15 then
+          n.x, n.y = math.floor(x * 10000 + 0.5) / 10000, math.floor(y * 10000 + 0.5) / 10000
+          moved = true
+        end
+      end
+    end
+    if moved then ns.InvalidatePoints(map) end
+  end
   for _, p in ipairs(ns.Points(map)) do
-    if p.k == key and ns.Dist(map, x, y, p.x, p.y) <= 15 then
-      local s = live[p] or {}
-      s.gathered = now
-      live[p] = s
-      any = any or p
+    if p.k == key then
+      local reach = 15
+      local st, _, src = ns.State(p)
+      if st == "active" then reach = (src ~= nil and src ~= "mini") and 60 or 25 end
+      if ns.Dist(map, x, y, p.x, p.y) <= reach then
+        local s = live[p] or {}
+        s.gathered = now
+        live[p] = s
+        any = any or p
+      end
     end
   end
   return any
@@ -278,9 +335,22 @@ local function Lines(tt)
   return out
 end
 
--- the tooltip of Blizzard's tracking dots on the minimap: the cursor is on the dot. A dot with no
--- spawn point near it becomes a new node of your own (only when the tooltip text is new, so a
--- tooltip that lingers while the mouse moves on adds nothing).
+-- the tooltip of Blizzard's tracking dots on the minimap: the cursor is on the dot, so the place
+-- is known to a few pixels. The spawn point under the dot turns green. A dot with no spawn point
+-- under it (the built-in data does not know every spot) becomes a node of your own right there,
+-- with its own green frame around the dot: never the neighbour spawn point. Only when the tooltip
+-- text is new, so a tooltip that lingers while the mouse moves on adds nothing.
+local function OwnGuess(map, x, y, key, maxY)
+  local best, bd
+  for _, p in ipairs(ns.Points(map)) do
+    if p.k == key and not p.b and (p.n or 0) == 0 then
+      local d = ns.Dist(map, x, y, p.x, p.y)
+      if d <= maxY and (not bd or d < bd) then best, bd = p, d end
+    end
+  end
+  return best
+end
+
 local function OnMinimapTip(tt, lines, mayRecord)
   local map, px, py = ns.PlayerPos()
   if not map then return end
@@ -292,7 +362,7 @@ local function OnMinimapTip(tt, lines, mayRecord)
   local mx, my = Minimap:GetCenter()
   if not mx or not s or s <= 0 then return end
   local half = (Minimap:GetWidth() or 140) / 2
-  local radius = ns.ViewRadius and ns.ViewRadius() or 466
+  local radius = ns.ViewRadius and ns.ViewRadius() or 233
   local e, n = (cx / s - mx) / half * radius, (cy / s - my) / half * radius
   local f = ns.Facing and ns.Facing()
   if f then
@@ -300,17 +370,22 @@ local function OnMinimapTip(tt, lines, mayRecord)
     e, n = e * c - n * sn, e * sn + n * c
   end
   local x, y = px + e / w, py - n / h
-  -- the cursor is a few pixels off the dot at most: that is the tolerance, not more, so the
-  -- frame that turns green is the one around that dot and not a neighbour
-  local tol = math.max(12, 3 * radius / half)
+  -- the dot is about a tenth of the view radius wide and the cursor is somewhere on it: that is
+  -- the tolerance, not more, so the frame that turns green is the one of that dot
+  local tol = math.max(10, radius * 0.07)
   local changed = false
   for _, line in ipairs(lines or Lines(tt)) do
     local def = ns.DefByName(line)
     if def then
-      local p, was = ns.MarkSeen(map, x, y, def.key, tol)
-      if not p and mayRecord then
-        ns.Record(map, x, y, def.key, def.kind, false)
-        p, was = ns.MarkSeen(map, x, y, def.key, tol)
+      local p, was, locked = ns.MarkSeen(map, x, y, def.key, tol, false, "mini")
+      if not p and not locked then
+        -- a dot you pointed at before sits where the cursor was then: a few pixels off
+        local q = OwnGuess(map, x, y, def.key, tol * 1.6)
+        if not q and mayRecord then
+          local node = ns.Record(map, x, y, def.key, def.kind, false)
+          q = node and ns.PointOf(map, node)
+        end
+        if q then p, was = ns.MarkPoint(q, false, "mini") end
       end
       if p and not was then changed = true end
     end
@@ -374,8 +449,9 @@ local function OnTooltipShow(tt)
         end
       end
     end
-    if near == 1 then
-      local p, was = ns.MarkSeen(map, only.x, only.y, def.key, 1)
+    -- (the tooltip of the world itself, not the one of another addon's pin)
+    if near == 1 and (owner == nil or owner == UIParent or owner == _G.WorldFrame) then
+      local p, was = ns.MarkPoint(only, false, "tip")
       if p and not was then ns.Changed() end
     end
   end
@@ -389,16 +465,40 @@ local function OnTooltipShow(tt)
   tipBusy = false
 end
 
--- soft target (clients with interact targeting): the node you walk up to names itself
+-- soft target (clients with interact targeting): the game names a node within its reach, not
+-- where it is. A point of that kind in reach that is green already is that node; else the
+-- nearest spawn point of that kind in reach turns green, as a guess. When the nearest one is the
+-- spot you just gathered, it is the node fading away and nothing turns green.
+local function SoftReach()
+  local ok, v = pcall(GetCVar, "SoftTargetInteractRange")
+  v = ok and tonumber(v) or nil
+  if not v or v < 5 then v = 30 end
+  return v + 10
+end
+
 local function OnSoftTarget()
   if not ns.db then return end
-  local ok, name = pcall(UnitName, "softinteract")
-  name = ok and ns.Str(name)
-  local def = name and ns.DefByName(name)
+  local un = _G.UnitName
+  if not un then return end
+  local ok, name = pcall(un, "softinteract")
+  local def = ok and ns.DefByName(name) or nil
   if not def then return end
   local map, px, py = ns.PlayerPos()
   if not map then return end
-  local p, was = ns.MarkSeen(map, px, py, def.key, 15)
+  local reach = SoftReach()
+  local best, bd, green, gd
+  for _, q in ipairs(ns.Points(map)) do
+    if q.k == def.key then
+      local d = ns.Dist(map, px, py, q.x, q.y)
+      if d <= reach then
+        if not bd or d < bd then best, bd = q, d end
+        if ns.State(q) == "active" and (not gd or d < gd) then green, gd = q, d end
+      end
+    end
+  end
+  local pick = green or best
+  if not pick then return end
+  local p, was = ns.MarkPoint(pick, false, "soft")
   if p and not was then ns.Changed() end
 end
 ns.OnSoftTarget = OnSoftTarget
@@ -426,6 +526,7 @@ function ns.SoftTargeting()
   if not ok or cur == nil then return end
   set("SoftTargetInteract", "3")
   set("SoftTargetInteractArc", "2")
-  set("SoftTargetInteractRange", "30")
+  set("SoftTargetInteractRange", "45")
+  set("SoftTargetIconInteract", "1")
   set("SoftTargetIconGameObject", "1")
 end

@@ -63,7 +63,8 @@ function ns.ViewRadius()
   z = ok and tonumber(z) or 0
   local okI, indoor = pcall(function() return IsIndoors and IsIndoors() end)
   local t = (okI and indoor) and INDOOR or OUTDOOR
-  return t[z] or t[0]
+  -- the tables hold the width of the view: the radius is half of it
+  return (t[z] or t[0]) / 2
 end
 
 -- pins ------------------------------------------------------------------------------------------
