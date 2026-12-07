@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.5
+
+- The name plate of the node the game picks is also read from its inner frame, and /agwhy says
+  why a name plate that was found could not be used (locked by the game, or no place yet).
+
 ## 0.12.4
 
 - The lines no longer depend on where the character faces when the node is on the screen: they

@@ -147,10 +147,25 @@ end
 
 -- the herb or vein the game's interact targeting has picked, and where its name plate (the
 -- icon above the node) is on the screen, from the feet
+local plateWhy
 local function PlatePos(plate)
-  if plate.IsForbidden and plate:IsForbidden() then return nil end
-  local cx, cy = plate:GetCenter()
-  return cx, cy, plate:GetEffectiveScale()
+  if plate.IsForbidden and plate:IsForbidden() then
+    plateWhy = "the game locks it (forbidden)"
+    return nil
+  end
+  -- the plate itself, else the frame on it (some clients lay out only the inner frame)
+  local okU, inner = pcall(function() return plate.UnitFrame end)
+  for _, fr in ipairs({ plate, okU and inner or nil }) do
+    if type(fr) == "table" and fr.GetCenter then
+      local okC, cx, cy = pcall(fr.GetCenter, fr)
+      local okS, s = pcall(fr.GetEffectiveScale, fr)
+      if okC and okS and type(cx) == "number" and type(cy) == "number" and type(s) == "number" then
+        return cx, cy, s
+      end
+    end
+  end
+  plateWhy = "it has no place on the screen yet"
+  return nil
 end
 
 -- where the feet are on the screen, in UIParent units
@@ -217,8 +232,10 @@ local function SoftAim()
     name = name or pn
   end
   if name or what then softName, softDef, softPlate = name or what, def ~= nil, plate ~= nil end
+  plateWhy = nil
   if def and plate then
     local okC, x, y, s = pcall(PlatePos, plate)
+    if not okC then plateWhy = "reading it failed" end
     if okC and type(x) == "number" and type(y) == "number" and type(s) == "number"
       and not (K.Secret(x) or K.Secret(y) or K.Secret(s)) then
       local fx, fy = FeetXY()
@@ -514,18 +531,19 @@ local tr = {}
 local function Trace()
   local tk = target and target.k or nil
   if tr.shown == shown and tr.tk == tk and tr.up == targetUp and tr.sn == softName and tr.sd == softDef
-    and tr.sp == softPlate and tr.mode == aimMode and tr.note == aimNote and tr.src == aimSrc then
+    and tr.sp == softPlate and tr.mode == aimMode and tr.note == aimNote and tr.src == aimSrc and tr.pw == plateWhy then
     return
   end
   tr.shown, tr.tk, tr.up, tr.sn, tr.sd, tr.sp, tr.mode, tr.note = shown, tk, targetUp, softName, softDef, softPlate, aimMode, aimNote
-  tr.src = aimSrc
+  tr.src, tr.pw = aimSrc, plateWhy
   local t = "guide lines: " .. (shown or "nothing shown")
   if (shown == "lines" or shown == "glow") and tk then
     t = t .. " to " .. ns.NodeName(tk) .. (targetUp and " (green)" or " (red, spawn point)")
   end
   if softName then
     t = t .. format('; interact target "%s"%s, %s%s', softName, softDef and "" or " (no herb or vein)",
-      softPlate and "name plate found" or "NO name plate", aimNote and (", " .. aimNote) or "")
+      softPlate and (plateWhy and ("name plate found but not usable: " .. plateWhy) or "name plate found") or "NO name plate",
+      aimNote and (", " .. aimNote) or "")
   end
   if aimSrc and shown == "aim" then
     t = t .. "; aimed at the " .. aimSrc

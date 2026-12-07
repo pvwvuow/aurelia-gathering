@@ -1,7 +1,7 @@
 ## Interface: 11509, 20506, 38002, 50504, 120105, 120107, 16001
 ## Title: Aurelia: Gathering
 ## Notes: Herbalism and Mining: every spawn point on the map and minimap, live state of each node, guide lines at your feet, gathering routes with an arrow, skill guide, best zones and a session panel. /agather
-## Version: 0.12.4
+## Version: 0.12.5
 ## Author: Aurelia
 ## SavedVariables: AureliaGatherDB
 ## IconTexture: Interface\AddOns\AureliaGather\media\aurelia
