@@ -482,6 +482,26 @@ if not W.retail then
   W.eq(mode, "gray", "with thin gray lines")
   W.ok(note and note:find("needs Herbalism 300", 1, true), "and the skill it needs")
 end
+-- no name plate, but the mouse on the node in the world: the lines end at the cursor
+_G.C_NamePlate = { GetNamePlateForUnit = function() return nil end }
+local oldCursor = rawget(_G, "GetCursorPosition")
+rawset(_G, "GetCursorPosition", function() return 300, 600 end)
+soft = nil
+GameTooltip:Hide()
+GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+GameTooltip:ClearLines()
+GameTooltip:AddLine("Silverleaf")
+GameTooltip:Show()
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), "aim", "the node under the mouse is led to on the screen")
+local mouse = false
+for _, d in ipairs(ns.diag) do
+  if d.t:find("aimed at the mouse", 1, true) then mouse = true end
+end
+W.ok(mouse, "and the report says the lines follow the mouse")
+GameTooltip:Hide()
+rawset(_G, "GetCursorPosition", oldCursor)
+_G.C_NamePlate = { GetNamePlateForUnit = function() return plate end }
 -- something that is no herb or vein: no lines, and /agwhy tells what the game picked
 soft = "Mailbox"
 ns.OnSoftTarget()
