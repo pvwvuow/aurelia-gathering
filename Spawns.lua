@@ -411,4 +411,21 @@ function ns.HookTooltip()
   local soft = CreateFrame("Frame")
   K.On(soft, "PLAYER_SOFT_INTERACT_CHANGED")
   soft:SetScript("OnEvent", OnSoftTarget)
+  ns.SoftTargeting()
+end
+
+-- clients with interact targeting: let the game pick up herbs and veins around you (all around,
+-- as far as it allows) so they turn green by themselves as you pass. Option softAuto.
+function ns.SoftTargeting()
+  if ns.db.opt.softAuto == false or not (SetCVar and GetCVar) then return end
+  local function set(k, v)
+    local ok, cur = pcall(GetCVar, k)
+    if ok and cur ~= nil and tostring(cur) ~= v then pcall(SetCVar, k, v) end
+  end
+  local ok, cur = pcall(GetCVar, "SoftTargetInteract")
+  if not ok or cur == nil then return end
+  set("SoftTargetInteract", "3")
+  set("SoftTargetInteractArc", "2")
+  set("SoftTargetInteractRange", "30")
+  set("SoftTargetIconGameObject", "1")
 end

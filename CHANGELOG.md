@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.3
+
+- /agwhy: a copyable report of what the guide lines see (green nodes near you, why one is not
+  led to, facing, combat), to find out at once why there are no lines.
+- Clients with interact targeting: the game is set to pick up herbs and veins all around you
+  (as far as it allows), so nodes you pass turn green by themselves.
+
 ## 0.11.2
 
 - No more green ghosts. Starting to gather no longer marks a guessed point green (the point nearest
