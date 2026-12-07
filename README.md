@@ -2,22 +2,26 @@
 
 A Herbalism and Mining helper for World of Warcraft. One addon, no data packs, no libraries.
 
-- **Every node on your map.** Each herb and ore you gather (or try to gather) goes on the world map
-  and the minimap, with its icon. Gathering the same spawn point again counts it, it is not a new pin.
-  Right-click a pin to forget it.
-- **Skill guide.** Which nodes give a skill-up at your skill (orange, yellow, green, gray), the next new
-  node, and a note when your skill is capped and you need the trainer. Classic, TBC, Wrath and Mists.
-- **World tooltips.** Point at a herb or a vein in the world: you see the skill it needs, your skill and
-  the skill-up chance.
-- **Session panel.** Gathering time, nodes per hour, every item with its count, value and gold per hour
-  (TSM or Auctionator prices when installed, otherwise vendor price), skill-ups this session.
-  A copyable report and the last ten sessions.
-- **Find Herbs / Find Minerals** switch on the panel.
-- Works in every game language: the node is recognised by the item it gives, and its local name is learned.
+- **Every spawn point, from the start.** All herb and ore spawn points of Classic, TBC and Wrath are built in
+  (from the CMaNGOS world databases) and shown on the world map and the minimap with their icon.
+- **Live state.** A point turns **green** when the node is up: point at its yellow Find Herbs / Find Minerals dot
+  on the minimap, or at the node in the world, or start gathering it. It turns **gray** when it was gathered.
+  (The game does not tell addons where the tracking dots are, so a point is green only once you have seen it.)
+- **Routes.** One click builds a short closed loop through every usable spawn point of the zone (herbs, ore or both;
+  only nodes that still give skill-ups if you want). Drawn on the world map and the minimap, with an arrow and the
+  distance to the next stop, and the loop length and time on foot or mounted.
+- **Skill guide.** Which nodes give a skill-up at your skill (orange, yellow, green, gray), the next new node,
+  the best zones for your skill on your continent, and a note when you need the trainer. Hide any node kind.
+- **World tooltips.** Point at a herb or a vein: the skill it needs, your skill and the skill-up chance.
+- **Rare nodes.** Warning and sound when a Black Lotus (and other rare nodes) is up nearby.
+- **Session panel.** Gathering time, nodes per hour, items, value and gold per hour (TSM or Auctionator prices when
+  installed, else vendor price), skill-ups, a copyable report and the last ten sessions.
+- **Find Herbs / Find Minerals** switch, nodes you find yourself are added to the map, every game language.
 
-`/agather` window, `/agather hud` panel on/off, `/agather guide`, `/agather zones`, `/agather new`.
+`/agather` window, `/agather hud` panel, `/agather herbs | ore | both` route for this zone, `/agather guide`.
 Part of the Aurelia suite: one round minimap button for all Aurelia addons, `/aurelia test` checks them.
 
-Clients: Classic Era, Anniversary, Titan Wrath, Mists Classic, Retail and WoW Forever.
+Clients: Classic Era, Anniversary, Titan Wrath, Mists Classic, Retail and WoW Forever. The built-in spawn points
+are for the Classic world (Classic, TBC, Wrath clients); on Mists and Retail the map fills with what you find.
 
-MIT license.
+License: GPL-3.0-or-later. Spawn data: CMaNGOS classic-db, tbc-db, wotlk-db (GPL-3.0).

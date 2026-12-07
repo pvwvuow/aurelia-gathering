@@ -1,6 +1,7 @@
 -- Aurelia Gathering: the data side. Notices every herb and ore you gather (any client, any game
 -- language), remembers where the node was, counts the session (items, value, skill-ups) and reads
--- your Herbalism and Mining skill. Pins.lua draws the pins, UI.lua the panel and the window.
+-- your Herbalism and Mining skill. Spawns.lua knows the built-in spawn points and the live state,
+-- Route.lua the routes, Pins.lua draws, UI.lua is the panel and the window.
 local ADDON, ns = ...
 local K = ns.K
 ns.title = "Aurelia: Gathering"
@@ -21,9 +22,11 @@ local DEFAULTS = {
   opt = {
     minimap = { angle = 200, hide = false, stamp = 0 },
     mmPins = true, mapPins = true, worldTip = true, hud = true, hudAuto = true,
-    herb = true, ore = true, gray = true, pin = 14,
+    herb = true, ore = true, gray = true, pin = 14, builtin = true, alerts = true,
+    arrow = true, routeMini = true, routeMap = true, routeSkill = true, routeReverse = false,
+    hide = {},
   },
-  nodes = {}, alias = {}, names = {}, chars = {}, hudPos = {}, winPos = {},
+  nodes = {}, alias = {}, names = {}, chars = {}, routes = {}, hudPos = {}, winPos = {}, arrowPos = {},
 }
 
 local function Str(v)
@@ -82,6 +85,7 @@ local function XY(v)
   end)
   if ok and type(x) == "number" and type(y) == "number" and not K.Secret(x) and not K.Secret(y) then return x, y end
 end
+ns.XY = XY
 
 -- map, x, y (0..1) of the player, or nothing (instances, loading screens)
 function ns.PlayerPos()
@@ -265,6 +269,11 @@ function ns.DefFor(name, items, kind)
   end
 end
 
+function ns.DefByName(name)
+  if not Str(name) then return nil end
+  return ns.DefFor(K.Plain(name), nil, nil)
+end
+
 function ns.SkillLine(key, kind)
   local def = ns.BYKEY[key]
   if not def or not ns.SkillGated() then return nil end
@@ -291,7 +300,7 @@ function ns.Price(id)
   return 0, nil
 end
 
--- nodes -----------------------------------------------------------------------------------------
+-- nodes you found yourself ----------------------------------------------------------------------
 local function Record(map, x, y, key, kind, gathered)
   local list = db.nodes[map]
   if not list then
@@ -316,12 +325,14 @@ local function Record(map, x, y, key, kind, gathered)
     n = gathered and 1 or 0, s = 1, t = now }
   list[#list + 1] = n
   if #list > 3000 then table.remove(list, 1) end
+  if ns.InvalidatePoints then ns.InvalidatePoints(map) end
   return n
 end
 ns.Record = Record
 
 function ns.DeleteMap(map)
   if map then db.nodes[map] = nil end
+  if ns.InvalidatePoints then ns.InvalidatePoints(map) end
   ns.Changed()
 end
 
@@ -331,11 +342,13 @@ function ns.DeleteNode(map, node)
   for i = #list, 1, -1 do
     if list[i] == node then table.remove(list, i) end
   end
+  if ns.InvalidatePoints then ns.InvalidatePoints(map) end
   ns.Changed()
 end
 
 function ns.DeleteAll()
   wipe(db.nodes)
+  if ns.InvalidatePoints then ns.InvalidatePoints() end
   ns.Changed()
 end
 
@@ -387,7 +400,7 @@ function ns.GuideRows(kind)
   return rows
 end
 
--- one line of advice per profession: what to gather now, when to see the trainer
+-- advice per profession: what to gather now, when to see the trainer
 function ns.Advice(kind)
   local prof = ns.KindName and ns.KindName(kind) or kind
   local s = cur.skills[kind]
@@ -443,13 +456,16 @@ function ns.SessionStats(s)
     nodesPerHour = (s.nodes or 0) / hours, valuePerHour = value / hours }
 end
 
-function ns.NewSession()
-  local s = cur.session
+local function Archive(s)
   if s and (s.nodes or 0) > 0 then
     local st = ns.SessionStats(s)
     table.insert(cur.history, 1, { start = s.start, active = st.active, nodes = s.nodes, herb = s.herb, ore = s.ore, value = st.value })
     while #cur.history > 10 do table.remove(cur.history) end
   end
+end
+
+function ns.NewSession()
+  Archive(cur.session)
   cur.session = NewSession()
   ns.ReadSkills()
   ns.Changed()
@@ -495,7 +511,10 @@ local function Finish(p, items, isNode)
   elseif items and items[1] then
     key = "i:" .. items[1][1]
   end
-  if isNode and key and p.map and p.x then Record(p.map, p.x, p.y, key, p.kind, true) end
+  if isNode and key and p.map and p.x then
+    Record(p.map, p.x, p.y, key, p.kind, true)
+    if ns.MarkGathered then ns.MarkGathered(p.map, p.x, p.y, key) end
+  end
   AddToSession(p.kind, items)
   C_Timer.After(1, function()
     ns.ReadSkills()
@@ -516,6 +535,8 @@ local function OnSent(unit, a, b, c)
   name = name or ns.TooltipNode()
   local map, x, y = ns.PlayerPos()
   pending = { kind = kind, name = name, guid = guid, map = map, x = x, y = y, at = GetTime() }
+  local def = ns.DefFor(name, nil, kind)
+  if def and map and ns.MarkSeen then ns.MarkSeen(map, x, y, def.key, 40) end
 end
 
 local function Matches(p, ...)
@@ -585,40 +606,6 @@ local function OnLoot()
   -- herbs on creatures (Retail) count for the session but are no node on the map
   local isNode = (source == nil) or (source:find("^GameObject") ~= nil)
   Finish(p, items, isNode)
-end
-
--- world tooltip: the skill a node needs, and how many you know in this zone ------------------------
-local tipBusy = false
-local function OnTooltipShow(tt)
-  if tipBusy or not db or not db.opt.worldTip then return end
-  local okO, owner = pcall(function() return tt:GetOwner() end)
-  if okO and type(owner) == "table" and owner.node then return end
-  local okU, unit = pcall(function()
-    local _, u = tt:GetUnit()
-    return u
-  end)
-  if okU and unit then return end
-  local okI, item = pcall(function() return tt:GetItem() end)
-  if okI and item then return end
-  local name = ns.TooltipNode()
-  if not name then return end
-  local l = name:lower()
-  local key = db.alias[l]
-  local def = (key and ns.BYKEY[key]) or ns.BYNAME[l]
-  local k = def and def.key or ("n:" .. l)
-  local count = 0
-  local map = ns.PlayerPos()
-  for _, n in ipairs(map and db.nodes[map] or {}) do
-    if n.k == k then count = count + 1 end
-  end
-  local line, c
-  if def then line, c = ns.SkillLine(def.key, def.kind) end
-  if not line and count == 0 then return end
-  tipBusy = true
-  if line then tt:AddLine(line, c[1], c[2], c[3]) end
-  if count > 0 then tt:AddLine(format("Aurelia: %d known in this zone", count), K.C.dim[1], K.C.dim[2], K.C.dim[3]) end
-  tt:Show()
-  tipBusy = false
 end
 
 -- tracking: Find Herbs / Find Minerals ------------------------------------------------------------
@@ -763,17 +750,14 @@ local function Login()
   cur = db.chars[key]
   ns.cur = cur
   if (cur.session.last or 0) > 0 and time() - cur.session.last > NEW_AFTER then
-    local s = cur.session
-    local st = ns.SessionStats(s)
-    table.insert(cur.history, 1, { start = s.start, active = st.active, nodes = s.nodes, herb = s.herb, ore = s.ore, value = st.value })
-    while #cur.history > 10 do table.remove(cur.history) end
+    Archive(cur.session)
     cur.session = NewSession()
   end
   ns.RegisterEvents()
   ns.ReadSkills()
   if ns.BuildPins then ns.BuildPins() end
   if ns.BuildUI then ns.BuildUI() end
-  GameTooltip:HookScript("OnShow", OnTooltipShow)
+  if ns.HookTooltip then ns.HookTooltip() end
   C_Timer.After(3, function()
     ns.ReadSkills()
     ns.Changed()
@@ -800,6 +784,7 @@ evf:SetScript("OnEvent", function(_, ev, ...)
   elseif ev == "MINIMAP_UPDATE_TRACKING" then
     if ns.RefreshHUD then ns.RefreshHUD() end
   else
+    ns.routeIdx = nil
     if ns.MapChanged then ns.MapChanged() end
   end
 end)

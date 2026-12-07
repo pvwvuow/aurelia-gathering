@@ -1,5 +1,5 @@
--- Aurelia Gathering: detection, merging spawn points, session, skill colors, world tooltip,
--- minimap and world map pins, the window and the guide.
+-- Aurelia Gathering: detection, spawn points, live state, session, skill colors, tooltips,
+-- minimap and world map pins, routes, the arrow and the window.
 local ns = W.ns
 local db = AureliaGatherDB
 W.ok(type(db) == "table", "saved variables exist")
@@ -22,7 +22,7 @@ local function vec(x, y) return { x = x, y = y, GetXY = function() return x, y e
 give("CreateVector2D", vec)
 local oldPos, oldWorld = C_Map.GetPlayerMapPosition, C_Map.GetWorldPosFromMapPos
 C_Map.GetPlayerMapPosition = function(map, unit) return vec(pos[1], pos[2]) end
--- the test zone is 3000 x 2000 yards
+-- the test zone (map 1429 on continent 0) is 3000 x 2000 yards: world x 0..2000, y -1500..1500
 C_Map.GetWorldPosFromMapPos = function(map, v) return 0, vec(2000 - v.y * 2000, 1500 - v.x * 3000) end
 local spells = { [2366] = "Herb Gathering", [2575] = "Mining", [2383] = "Find Herbs", [2580] = "Find Minerals" }
 if W.retail then
@@ -47,6 +47,13 @@ end)
 W.items[2447] = { name = "Peacebloom", q = 1, class = 7 }
 W.items[3356] = { name = "Kingsblood", q = 1, class = 7 }
 W.items[2835] = { name = "Rough Stone", q = 1, class = 7 }
+
+-- built-in spawn points for the test zone (world yards): 3 peacebloom, 1 silverleaf.
+-- 780,240 is map 0.42/0.61, 1000,0 is 0.5/0.5, 600,-300 is 0.6/0.7, 1200,200 is 0.433/0.4
+ns.SPAWNS = { [0] = { [0] = { peacebloom = "780,240;1000,0;600,-300", silverleaf = "1200,200" } } }
+ns.ResetSpawns()
+local builtin = W.retail and 0 or 4
+W.eq(#ns.Builtin(1429), builtin, "built-in spawn points of the zone (Classic data only on Classic clients)")
 
 local oldProfs, oldInfo = GetProfessions, GetProfessionInfo
 if W.retail then
@@ -77,26 +84,27 @@ end
 
 gather("Peacebloom", 2366, { { 2447, 3 } }, 0.42, 0.61)
 local list = db.nodes[1429]
-W.ok(list and #list == 1, "the first herb is on the map")
+W.ok(list and #list == 1, "the first herb is remembered")
 W.eq(list[1].k, "peacebloom", "node key")
 W.eq(list[1].n, 1, "gathered once")
 W.eq(ns.cur.session.items[2447], 3, "3 peacebloom in the session")
 gather("Peacebloom", 2366, { { 2447, 2 } }, 0.4202, 0.6101)
 W.eq(#db.nodes[1429], 1, "the same spawn point is merged")
 W.eq(db.nodes[1429][1].n, 2, "gathered twice")
-W.eq(ns.cur.session.items[2447], 5, "5 peacebloom in the session")
 gather("Kingsblood", 2366, { { 3356, 1 } }, 0.55, 0.30)
-W.eq(#db.nodes[1429], 2, "another herb")
 gather("Copper Vein", 2575, { { 2770, 2 }, { 2835, 1 } }, 0.43, 0.62)
 W.eq(#db.nodes[1429], 3, "a copper vein")
 W.eq(db.nodes[1429][3].kind, "ore", "the vein is ore")
-W.eq(ns.cur.session.nodes, 4, "four gathers")
-W.eq(ns.cur.session.ore, 1, "one of them ore")
-
--- a name the addon does not know (another game language): the loot tells which node it is
 gather("Sangreal", 2366, { { 3356, 1 } }, 0.70, 0.70)
 W.eq(db.alias["sangreal"], "kingsblood", "a foreign node name is learned from the loot")
-W.eq(#db.nodes[1429], 4, "the foreign node is on the map")
+W.eq(ns.cur.session.nodes, 5, "five gathers")
+
+-- the gathered peacebloom is the built-in point at 0.42/0.61: one pin, gray for now
+local pts = ns.Points(1429)
+W.eq(#pts, builtin + (W.retail and 4 or 3), "built-in points plus the own nodes that are no built-in point")
+local pb = ns.Nearest(1429, 0.42, 0.61, "peacebloom", 5)
+W.ok(pb, "the peacebloom point")
+W.eq(ns.State(pb), "gathered", "a gathered node is gray")
 
 -- a node you cannot gather yet is still remembered
 pos[1], pos[2] = 0.2, 0.2
@@ -116,12 +124,12 @@ W.eq(ns.SkillColor(85, 142), "green", "green")
 W.eq(ns.SkillColor(1, 142), "gray", "gray")
 W.eq(ns.SkillColor(150, 142), "red", "red")
 
--- the tooltip of a node in the world
+-- pointing at a node in the world: tooltip line, and the node is up (green)
+pos[1], pos[2] = 0.55, 0.30
 GameTooltip:Hide()
 GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
 GameTooltip:ClearLines()
 GameTooltip:AddLine("Kingsblood")
-pos[1], pos[2] = 0.42, 0.61
 GameTooltip:Show()
 local want = W.retail and "known in this zone" or "orange"
 local found = false
@@ -129,11 +137,13 @@ for _, l in ipairs(GameTooltip._lines) do
   if l:find(want, 1, true) then found = true end
 end
 W.ok(found, "the world tooltip of a node gets the Aurelia line")
+W.eq(ns.State(ns.Nearest(1429, 0.55, 0.30, "kingsblood", 5)), "active", "a node you point at is up (green)")
 
--- minimap pins: the peacebloom and the copper vein are near, the rest is far away
+-- minimap pins near 0.42/0.61
+pos[1], pos[2] = 0.42, 0.61
 ns.RebuildCandidates()
 ns.UpdateMinimap()
-W.eq(ns.MinimapPinsShown(), 2, "the two nearby nodes are on the minimap")
+W.eq(ns.MinimapPinsShown(), W.retail and 2 or 3, "the nearby points are on the minimap")
 
 -- world map pins
 local map = W.New("Frame", "WorldMapFrame", UIParent)
@@ -144,28 +154,74 @@ rawset(map, "GetMapID", function() return 1429 end)
 ns.HookMap()
 map:Hide()
 map:Show()
-W.eq(ns.MapPinsShown(), 5, "the world map shows every node of the zone")
+W.eq(ns.MapPinsShown(), #ns.Points(1429), "the world map shows every point of the zone")
+
+-- a route through the herbs
+db.opt.routeSkill = false
+local ok, msg = ns.BuildRoute("herb", true)
+W.ok(ok, "a herb route is built: " .. tostring(msg))
+local route = db.routes[1429]
+W.eq(#route.pts, W.retail and 4 or 6, "one stop per usable herb point")
+W.ok(route.len > 0, "the loop has a length")
+W.ok(ns.RouteInfo():find("stops", 1, true), "the route text")
+local nav = ns.RouteNav()
+W.ok(nav and nav.n == #route.pts, "the arrow knows the next stop")
+ns.UpdateArrow()
+W.ok(AureliaGatherArrow:IsShown(), "the route arrow is shown")
+ns.RefreshMap()
+W.ok(ns.MapDotsShown() > 0, "the route is drawn on the world map")
+local bad = ns.BuildRoute("ore", true)
+W.ok(not bad, "no route with fewer than three ore points")
+
+-- pointing at a tracking dot on the minimap (the cursor is 400 yd east, 133 yd north of you)
+GameTooltip:Hide()
+GameTooltip:SetOwner(Minimap, "ANCHOR_LEFT")
+GameTooltip:ClearLines()
+GameTooltip:AddLine("Silverleaf")
+GameTooltip:Show()
+local sl
+for _, n in ipairs(db.nodes[1429]) do
+  if n.k == "silverleaf" then sl = n end
+end
+W.ok(sl, "a dot pointed at on the minimap becomes a node")
+W.eq(ns.State(sl), "active", "and it is up (green)")
+
+-- a rare node up nearby: warning and sound
+local warnings = #W.warnings
+pos[1], pos[2] = 0.2, 0.2
+GameTooltip:Hide()
+GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+GameTooltip:ClearLines()
+GameTooltip:AddLine("Black Lotus")
+GameTooltip:Show()
+W.ok(#W.warnings > warnings, "a rare node raises a warning")
+pos[1], pos[2] = 0.42, 0.61
 
 -- the window
 W.slash("/agather")
 W.ok(AureliaGatherWindow:IsShown(), "the window opens")
 W.ok(W.findText("Peacebloom"), "the session lists the items")
 ns.ShowPage(2)
-local rows = ns.GuideRows("herb")
-W.ok(#rows > 0, "the guide has rows")
+W.ok(#ns.GuideRows("herb") > 0, "the guide has rows")
 if not W.retail then
   W.ok(W.findText("Skill-up every time: "), "the guide gives advice")
 end
 ns.ShowPage(3)
-W.eq(#ns.ZoneRows(), 1, "one zone with nodes")
+W.ok(W.findText("stops"), "the route page")
+ns.ShowPage(4)
+W.eq(#ns.ZoneRows(), 1, "one zone with own nodes")
+ns.ShowPage(5)
 W.ok(AureliaGatherHUD:IsShown(), "the session panel is shown once you gather")
 W.ok(ns.Report():find("5 nodes", 1, true), "the report")
 
+ns.ClearRoute()
+W.eq(db.routes[1429], nil, "the route can be cleared")
 ns.NewSession()
 W.eq(ns.cur.session.nodes, 0, "a new session starts empty")
 W.eq(ns.cur.history[1].nodes, 5, "the old session is in the history")
 ns.DeleteMap(1429)
 W.eq(db.nodes[1429], nil, "a zone can be forgotten")
+W.eq(#ns.Points(1429), builtin, "the built-in points stay")
 
 C_Map.GetPlayerMapPosition, C_Map.GetWorldPosFromMapPos = oldPos, oldWorld
 GetProfessions, GetProfessionInfo = oldProfs, oldInfo

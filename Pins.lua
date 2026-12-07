@@ -1,13 +1,15 @@
--- Aurelia Gathering: node pins on the minimap and on the world map. No libraries: the map size in
--- yards comes from C_Map and the minimap view radius from the zoom level, the same math as
--- HereBeDragons. The minimap pins only follow the nodes near you, so the cost stays tiny.
+-- Aurelia Gathering: pins and route lines on the minimap and the world map. No libraries: map
+-- sizes come from C_Map and the minimap view radius from the zoom level (the HereBeDragons math).
+-- The minimap only follows the points near you, so the cost stays tiny.
 local ADDON, ns = ...
 local K = ns.K
-local abs, cos, sin = math.abs, math.cos, math.sin
+local abs, cos, sin, sqrt, floor, max = math.abs, math.cos, math.sin, math.sqrt, math.floor, math.max
 
 local INDOOR = { [0] = 300, 240, 180, 120, 80, 50 }
 local OUTDOOR = { [0] = 466 + 2 / 3, 400, 333 + 1 / 3, 266 + 2 / 6, 200, 133 + 1 / 3 }
 local FALLBACK = { herb = "Interface\\Icons\\INV_Misc_Flower_02", ore = "Interface\\Icons\\INV_Ore_Copper_01" }
+local GREEN = { 0.3, 1, 0.35, 1 }
+local ROUTE = { 1, 0.8, 0.3, 0.9 }
 local icons = {}
 
 function ns.NodeIcon(n)
@@ -28,6 +30,7 @@ function ns.Visible(n)
   local o = ns.db.opt
   if n.kind == "herb" and not o.herb then return false end
   if n.kind == "ore" and not o.ore then return false end
+  if o.hide[n.k] then return false end
   if not o.gray and ns.SkillGated() then
     local def = ns.BYKEY[n.k]
     if def and ns.SkillColor(def.skill, ns.Rank(n.kind)) == "gray" then return false end
@@ -35,58 +38,19 @@ function ns.Visible(n)
   return true
 end
 
-local dim = K.C.dim
-local function PinEnter(self)
-  local n = self.node
-  if not n then return end
-  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  GameTooltip:SetText(ns.NodeName(n.k), K.C.gold[1], K.C.gold[2], K.C.gold[3])
-  local line, c = ns.SkillLine(n.k, n.kind)
-  if line then GameTooltip:AddLine(line, c[1], c[2], c[3]) end
-  if (n.n or 0) > 0 then
-    GameTooltip:AddLine(format("Gathered here %d times, last %s ago", n.n, K.Duration(time() - (n.t or time()))), dim[1], dim[2], dim[3])
-  else
-    GameTooltip:AddLine("Seen here, not gathered yet", dim[1], dim[2], dim[3])
-  end
-  GameTooltip:AddLine("Right-click: forget this node", dim[1], dim[2], dim[3])
-  GameTooltip:Show()
+function ns.FacingAny()
+  if not GetPlayerFacing then return nil end
+  local ok, v = pcall(GetPlayerFacing)
+  if ok and type(v) == "number" and not K.Secret(v) then return v end
 end
 
-local function PinUp(self, btn)
-  if btn ~= "RightButton" or not self.node then return end
-  local n, map = self.node, self.map
-  K.Confirm("Forget this " .. ns.NodeName(n.k) .. "?", function() ns.DeleteNode(map, n) end)
+-- the facing only matters for the minimap when it rotates
+function ns.Facing()
+  if not (GetCVar and GetCVar("rotateMinimap") == "1") then return nil end
+  return ns.FacingAny()
 end
 
-local function NewPin(parent)
-  local p = CreateFrame("Frame", nil, parent)
-  p:SetSize(12, 12)
-  p.icon = p:CreateTexture(nil, "ARTWORK")
-  p.icon:SetAllPoints(p)
-  p:EnableMouse(true)
-  p:SetScript("OnEnter", PinEnter)
-  p:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  p:SetScript("OnMouseUp", PinUp)
-  return p
-end
-
-local function Dress(p, n, map)
-  p.node, p.map = n, map
-  p.icon:SetTexture(ns.NodeIcon(n))
-  local def = ns.BYKEY[n.k]
-  local col = def and ns.SkillGated() and ns.SkillColor(def.skill, ns.Rank(n.kind)) or nil
-  p.icon:SetDesaturated(col == "gray" or col == "red")
-  if col == "red" then
-    p.icon:SetVertexColor(1, 0.55, 0.55, 1)
-  else
-    p.icon:SetVertexColor(1, 1, 1, ((n.n or 0) > 0) and 1 or 0.65)
-  end
-end
-
--- minimap ---------------------------------------------------------------------------------------
-local mmPins, mmCand, mmMap = {}, {}, nil
-
-local function ViewRadius()
+function ns.ViewRadius()
   if C_Minimap and C_Minimap.GetViewRadius then
     local ok, r = pcall(C_Minimap.GetViewRadius)
     if ok and type(r) == "number" and not K.Secret(r) and r > 0 then return r end
@@ -98,57 +62,188 @@ local function ViewRadius()
   return t[z] or t[0]
 end
 
+-- pins ------------------------------------------------------------------------------------------
+local dim = K.C.dim
+local function PinEnter(self)
+  local n = self.node
+  if not n then return end
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText(ns.NodeName(n.k), K.C.gold[1], K.C.gold[2], K.C.gold[3])
+  local line, c = ns.SkillLine(n.k, n.kind)
+  if line then GameTooltip:AddLine(line, c[1], c[2], c[3]) end
+  local st, age = ns.State(n)
+  if st == "active" then
+    GameTooltip:AddLine("Up now (seen " .. K.Duration(age) .. " ago)", GREEN[1], GREEN[2], GREEN[3])
+  elseif st == "gathered" then
+    GameTooltip:AddLine("Gathered " .. K.Duration(age) .. " ago", dim[1], dim[2], dim[3])
+  end
+  local own = n.b and n.node or (not n.b and n) or nil
+  if own and (own.n or 0) > 0 then
+    GameTooltip:AddLine(format("You gathered here %d times", own.n), dim[1], dim[2], dim[3])
+  elseif n.b then
+    GameTooltip:AddLine("Spawn point: the node can be here", dim[1], dim[2], dim[3])
+  end
+  GameTooltip:AddLine(n.b and "Right-click: hide all of this kind" or "Right-click: forget this node", dim[1], dim[2], dim[3])
+  GameTooltip:Show()
+end
+
+local function PinUp(self, btn)
+  if btn ~= "RightButton" or not self.node then return end
+  local n, map = self.node, self.map
+  if n.b then
+    ns.db.opt.hide[n.k] = true
+    K.Print(ns.NodeName(n.k) .. " hidden. The Guide tab shows it again.")
+    ns.Changed()
+  else
+    K.Confirm("Forget this " .. ns.NodeName(n.k) .. "?", function() ns.DeleteNode(map, n) end)
+  end
+end
+
+local function NewPin(parent)
+  local p = CreateFrame("Frame", nil, parent)
+  p:SetSize(12, 12)
+  p.ring = CreateFrame("Frame", nil, p)
+  p.ring:SetPoint("TOPLEFT", p, "TOPLEFT", -2, 2)
+  p.ring:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 2, -2)
+  K.Border(p.ring, GREEN)
+  p.ring:Hide()
+  p.icon = p:CreateTexture(nil, "ARTWORK")
+  p.icon:SetAllPoints(p)
+  p:EnableMouse(true)
+  p:SetScript("OnEnter", PinEnter)
+  p:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  p:SetScript("OnMouseUp", PinUp)
+  return p
+end
+
+local function Dress(p, n, map, size)
+  p.node, p.map = n, map
+  p.icon:SetTexture(ns.NodeIcon(n))
+  local def = ns.BYKEY[n.k]
+  local col = def and ns.SkillGated() and ns.SkillColor(def.skill, ns.Rank(n.kind)) or nil
+  local st = ns.State(n)
+  if st == "active" then
+    p.icon:SetDesaturated(false)
+    p.icon:SetVertexColor(0.55, 1, 0.55, 1)
+    p.ring:Show()
+    size = size * 1.35
+  elseif st == "gathered" then
+    p.icon:SetDesaturated(true)
+    p.icon:SetVertexColor(1, 1, 1, 0.35)
+    p.ring:Hide()
+  else
+    p.ring:Hide()
+    p.icon:SetDesaturated(col == "gray" or col == "red")
+    if col == "red" then
+      p.icon:SetVertexColor(1, 0.55, 0.55, 0.85)
+    else
+      p.icon:SetVertexColor(1, 1, 1, (n.b and not n.node) and 0.85 or 1)
+    end
+  end
+  p:SetSize(size, size)
+end
+
+-- minimap ---------------------------------------------------------------------------------------
+local mmPins, mmCand, mmMap = {}, {}, nil
+local mmDots, mmRoute = {}, {}
+
 function ns.RebuildCandidates()
   wipe(mmCand)
+  wipe(mmRoute)
   mmMap = nil
-  if not ns.db or not ns.db.opt.mmPins then return end
+  if not ns.db then return end
   local map, px, py = ns.PlayerPos()
   if not map then return end
   local w, h = ns.MapSize(map)
-  local list = ns.db.nodes[map]
-  if not w or not list then return end
+  if not w then return end
   mmMap = map
-  local r = ViewRadius() * 1.6
+  local r = ns.ViewRadius() * 1.6
   local r2 = r * r
-  for _, n in ipairs(list) do
-    if ns.Visible(n) then
-      local dx, dy = (n.x - px) * w, (n.y - py) * h
-      if dx * dx + dy * dy <= r2 then
-        mmCand[#mmCand + 1] = n
-        if #mmCand >= 60 then break end
+  if ns.db.opt.mmPins then
+    for _, n in ipairs(ns.Points(map)) do
+      if ns.Visible(n) then
+        local dx, dy = (n.x - px) * w, (n.y - py) * h
+        if dx * dx + dy * dy <= r2 then
+          mmCand[#mmCand + 1] = n
+          if #mmCand >= 80 then break end
+        end
+      end
+    end
+  end
+  local route = ns.db.opt.routeMini and ns.db.routes[map]
+  if route and #route.pts > 1 then
+    local pts, n = route.pts, #route.pts
+    for i = 1, n do
+      local a, b = pts[i], pts[i % n + 1]
+      local ax, ay, bx, by = (a[1] - px) * w, (a[2] - py) * h, (b[1] - px) * w, (b[2] - py) * h
+      local near = (ax * ax + ay * ay <= r2) or (bx * bx + by * by <= r2)
+      if not near then
+        -- the segment may pass by without either end being near
+        local sx, sy = bx - ax, by - ay
+        local l2 = sx * sx + sy * sy
+        if l2 > 0 then
+          local t = max(0, math.min(1, -(ax * sx + ay * sy) / l2))
+          local cx, cy = ax + sx * t, ay + sy * t
+          near = cx * cx + cy * cy <= r2
+        end
+      end
+      if near then
+        local len = sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+        local k = max(1, floor(len / 12))
+        for s = 0, k - 1 do
+          if #mmRoute >= 600 then break end
+          local f = s / k
+          mmRoute[#mmRoute + 1] = a[1] + (b[1] - a[1]) * f
+          mmRoute[#mmRoute + 1] = a[2] + (b[2] - a[2]) * f
+        end
       end
     end
   end
 end
 
+local function Project(px, py, w, h, x, y, radius, cs, sn, f)
+  local e, no = (x - px) * w, -(y - py) * h
+  if f then e, no = e * cs + no * sn, -e * sn + no * cs end
+  return e / radius, no / radius
+end
+
+local function Inside(ux, uy, square)
+  if square then return abs(ux) <= 0.95 and abs(uy) <= 0.95 end
+  return ux * ux + uy * uy <= 0.81
+end
+
 function ns.UpdateMinimap()
-  local used = 0
-  if #mmCand > 0 and Minimap:IsVisible() then
+  local used, dotsUsed = 0, 0
+  if (#mmCand > 0 or #mmRoute > 0) and Minimap:IsVisible() then
     local map, px, py = ns.PlayerPos()
     if map and map == mmMap then
       local w, h = ns.MapSize(map)
-      local radius = ViewRadius()
+      local radius = ns.ViewRadius()
       local half = (Minimap:GetWidth() or 140) / 2
-      local f
-      if GetCVar and GetCVar("rotateMinimap") == "1" and GetPlayerFacing then
-        local ok, v = pcall(GetPlayerFacing)
-        if ok and type(v) == "number" and not K.Secret(v) then f = v end
-      end
+      local f = ns.Facing()
       local cs, sn = 1, 0
       if f then cs, sn = cos(f), sin(f) end
       local okS, shape = pcall(function() return GetMinimapShape and GetMinimapShape() end)
       local square = okS and shape == "SQUARE"
-      for _, n in ipairs(mmCand) do
-        local e, no = (n.x - px) * w, -(n.y - py) * h
-        if f then e, no = e * cs + no * sn, -e * sn + no * cs end
-        local ux, uy = e / radius, no / radius
-        local inside
-        if square then
-          inside = abs(ux) <= 0.95 and abs(uy) <= 0.95
-        else
-          inside = ux * ux + uy * uy <= 0.81
+      for i = 1, #mmRoute, 2 do
+        local ux, uy = Project(px, py, w, h, mmRoute[i], mmRoute[i + 1], radius, cs, sn, f)
+        if Inside(ux, uy, square) then
+          dotsUsed = dotsUsed + 1
+          local t = mmDots[dotsUsed]
+          if not t then
+            t = Minimap:CreateTexture(nil, "OVERLAY")
+            t:SetColorTexture(ROUTE[1], ROUTE[2], ROUTE[3], ROUTE[4])
+            t:SetSize(2, 2)
+            mmDots[dotsUsed] = t
+          end
+          t:ClearAllPoints()
+          t:SetPoint("CENTER", Minimap, "CENTER", ux * half, uy * half)
+          t:Show()
         end
-        if inside then
+      end
+      for _, n in ipairs(mmCand) do
+        local ux, uy = Project(px, py, w, h, n.x, n.y, radius, cs, sn, f)
+        if Inside(ux, uy, square) then
           used = used + 1
           local p = mmPins[used]
           if not p then
@@ -157,7 +252,7 @@ function ns.UpdateMinimap()
             p:SetFrameLevel(6)
             mmPins[used] = p
           end
-          Dress(p, n, map)
+          Dress(p, n, map, 12)
           p:ClearAllPoints()
           p:SetPoint("CENTER", Minimap, "CENTER", ux * half, uy * half)
           p:Show()
@@ -166,6 +261,7 @@ function ns.UpdateMinimap()
     end
   end
   for i = used + 1, #mmPins do mmPins[i]:Hide() end
+  for i = dotsUsed + 1, #mmDots do mmDots[i]:Hide() end
 end
 
 function ns.MinimapPinsShown()
@@ -177,7 +273,7 @@ function ns.MinimapPinsShown()
 end
 
 -- world map -------------------------------------------------------------------------------------
-local wmPins = {}
+local wmPins, wmDots, dotFrame = {}, {}, nil
 
 local function Canvas(f)
   local ok, c = pcall(function() return f:GetCanvas() end)
@@ -194,42 +290,93 @@ local function MapState(f)
   return map, scale
 end
 
+local function RouteDots(canvas, map, scale)
+  local used = 0
+  local r = ns.db.opt.routeMap and map and ns.db.routes[map]
+  if r and #r.pts > 1 then
+    if not dotFrame then
+      dotFrame = CreateFrame("Frame", nil, canvas)
+      dotFrame:SetAllPoints(canvas)
+      dotFrame:SetFrameLevel(2100)
+    end
+    local cw, ch = canvas:GetWidth(), canvas:GetHeight()
+    local step, size = 10 / scale, 3 / scale
+    local n = #r.pts
+    for i = 1, n do
+      local a, b = r.pts[i], r.pts[i % n + 1]
+      local ax, ay, bx, by = a[1] * cw, a[2] * ch, b[1] * cw, b[2] * ch
+      local len = sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+      local k = max(1, floor(len / step))
+      for s = 0, k - 1 do
+        if used >= 4000 then break end
+        used = used + 1
+        local t = wmDots[used]
+        if not t then
+          t = dotFrame:CreateTexture(nil, "OVERLAY")
+          t:SetColorTexture(ROUTE[1], ROUTE[2], ROUTE[3], ROUTE[4])
+          wmDots[used] = t
+        end
+        local f = s / k
+        local sz = (s == 0) and size * 2 or size
+        t:SetSize(sz, sz)
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", canvas, "TOPLEFT", ax + (bx - ax) * f, -(ay + (by - ay) * f))
+        t:Show()
+      end
+    end
+  end
+  for i = used + 1, #wmDots do wmDots[i]:Hide() end
+  return used
+end
+
 function ns.RefreshMap()
   local f = _G.WorldMapFrame
-  local used = 0
-  if f and ns.db and ns.db.opt.mapPins and f:IsShown() then
+  local used, dots = 0, 0
+  if f and ns.db and f:IsShown() then
     local canvas = Canvas(f)
     local map, scale = MapState(f)
-    local list = map and ns.db.nodes[map]
-    if canvas and list then
-      local cw, ch = canvas:GetWidth(), canvas:GetHeight()
-      local size = (ns.db.opt.pin or 14) / scale
-      for _, n in ipairs(list) do
-        if used >= 1500 then break end
-        if ns.Visible(n) then
-          used = used + 1
-          local p = wmPins[used]
-          if not p then
-            p = NewPin(canvas)
-            p:SetFrameLevel(2200)
-            wmPins[used] = p
+    if canvas and map then
+      dots = RouteDots(canvas, map, scale)
+      if ns.db.opt.mapPins then
+        local cw, ch = canvas:GetWidth(), canvas:GetHeight()
+        local size = (ns.db.opt.pin or 14) / scale
+        for _, n in ipairs(ns.Points(map)) do
+          if used >= 2500 then break end
+          if ns.Visible(n) then
+            used = used + 1
+            local p = wmPins[used]
+            if not p then
+              p = NewPin(canvas)
+              p:SetFrameLevel(2200)
+              wmPins[used] = p
+            end
+            Dress(p, n, map, size)
+            p:ClearAllPoints()
+            p:SetPoint("CENTER", canvas, "TOPLEFT", n.x * cw, -n.y * ch)
+            p:Show()
           end
-          Dress(p, n, map)
-          p:SetSize(size, size)
-          p:ClearAllPoints()
-          p:SetPoint("CENTER", canvas, "TOPLEFT", n.x * cw, -n.y * ch)
-          p:Show()
         end
       end
     end
   end
   for i = used + 1, #wmPins do wmPins[i]:Hide() end
+  if dots == 0 then
+    for i = 1, #wmDots do wmDots[i]:Hide() end
+  end
 end
 
 function ns.MapPinsShown()
   local c = 0
   for _, p in ipairs(wmPins) do
     if p:IsShown() then c = c + 1 end
+  end
+  return c
+end
+
+function ns.MapDotsShown()
+  local c = 0
+  for _, t in ipairs(wmDots) do
+    if t:IsShown() then c = c + 1 end
   end
   return c
 end
@@ -277,7 +424,8 @@ function ns.BuildPins()
     end
     if acc >= 0.05 then
       acc = 0
-      if #mmCand > 0 or mmPins[1] then ns.UpdateMinimap() end
+      if #mmCand > 0 or #mmRoute > 0 or mmPins[1] or mmDots[1] then ns.UpdateMinimap() end
+      if ns.UpdateArrow then ns.UpdateArrow() end
     end
   end)
   ns.HookMap()
