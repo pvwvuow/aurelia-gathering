@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.4
+
+- The lines no longer depend on where the character faces when the node is on the screen: they
+  end on the node itself, at its name plate (the game now puts one on the node it picks) or at
+  the mouse when you point at the node in the world. The camera can look anywhere.
+- A green node that is only a guess (the game named it, not its place) says so: "~14 yd (guess)".
+- /agwhy tells whether the lines were aimed at the name plate or the mouse.
+
 ## 0.12.3
 
 - Red lines are back, as in the first versions: when nothing is green, the lines lead to the

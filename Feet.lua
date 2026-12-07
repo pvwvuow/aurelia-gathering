@@ -23,7 +23,7 @@ local GRAY = { 0.75, 0.75, 0.75 }
 
 local f, lineL, lineR, icon, label, glow, tipGlow, mark, markBack, aimLine
 local aimMode, aimNote
-local softName, softDef, softPlate
+local softName, softDef, softPlate, aimSrc
 local lastLen
 local SKILL = { herb = "Herbalism", ore = "Mining" }
 local sec, others = {}, {}
@@ -153,32 +153,77 @@ local function PlatePos(plate)
   return cx, cy, plate:GetEffectiveScale()
 end
 
-local function SoftAim()
-  softName, softDef, softPlate = nil, false, false
-  if not f then return nil end
-  local def, name, what = ns.SoftNode()
-  if not name and not what then return nil end
-  local plate = ns.SoftPlate()
-  if not def and plate then
-    local pn = ns.PlateName(plate)
-    def = pn and ns.DefByName(pn) or nil
-    name = name or pn
-  end
-  softName, softDef, softPlate = name or what, def ~= nil, plate ~= nil
-  if not def then return nil end
-  if not plate then return def end
-  local okC, x, y, s = pcall(PlatePos, plate)
-  if not okC or type(x) ~= "number" or type(y) ~= "number" or type(s) ~= "number" then return def end
-  if K.Secret(x) or K.Secret(y) or K.Secret(s) then return def end
-  local us = UIParent:GetEffectiveScale()
-  if type(us) ~= "number" or us <= 0 then us = 1 end
+-- where the feet are on the screen, in UIParent units
+local function FeetXY()
   local fx, fy = f:GetCenter()
   if not fx then
     fx, fy = UIParent:GetCenter()
     if fy then fy = fy + (tonumber(ns.db.opt.feetY) or -40) end
   end
-  if not fx or not fy then return def end
-  return def, x * s / us - fx, y * s / us - fy
+  return fx, fy
+end
+
+local function UIScale()
+  local us = UIParent:GetEffectiveScale()
+  if type(us) ~= "number" or K.Secret(us) or us <= 0 then us = 1 end
+  return us
+end
+
+-- the mouse on a herb or vein in the world: the game shows its tooltip, and the cursor is right
+-- on the node. That is its exact place on the screen, whichever way the camera looks.
+local function CursorAim()
+  if not (GameTooltip and GameTooltip:IsShown()) then return nil end
+  local okO, owner = pcall(function() return GameTooltip:GetOwner() end)
+  owner = okO and owner or nil
+  if not (owner == nil or owner == UIParent or owner == _G.WorldFrame) then return nil end
+  local okU, unit = pcall(function()
+    local _, u = GameTooltip:GetUnit()
+    return u
+  end)
+  if okU and unit then return nil end
+  local okI, item = pcall(function() return GameTooltip:GetItem() end)
+  if okI and item then return nil end
+  local def = ns.DefByName(ns.TooltipNode())
+  local gcp = rawget(_G, "GetCursorPosition")
+  if not def or type(gcp) ~= "function" then return nil end
+  local okC, cx, cy = pcall(gcp)
+  if not okC or type(cx) ~= "number" or type(cy) ~= "number" or K.Secret(cx) or K.Secret(cy) then return nil end
+  local fx, fy = FeetXY()
+  if not fx or not fy then return nil end
+  local us = UIScale()
+  return def, cx / us - fx, cy / us - fy
+end
+
+local function SoftAim()
+  softName, softDef, softPlate, aimSrc = nil, false, false, nil
+  if not f then return nil end
+  local def, name, what = ns.SoftNode()
+  local plate = (name or what) and ns.SoftPlate() or nil
+  if (name or what) and not def and plate then
+    local pn = ns.PlateName(plate)
+    def = pn and ns.DefByName(pn) or nil
+    name = name or pn
+  end
+  if name or what then softName, softDef, softPlate = name or what, def ~= nil, plate ~= nil end
+  if def and plate then
+    local okC, x, y, s = pcall(PlatePos, plate)
+    if okC and type(x) == "number" and type(y) == "number" and type(s) == "number"
+      and not (K.Secret(x) or K.Secret(y) or K.Secret(s)) then
+      local fx, fy = FeetXY()
+      if fx and fy then
+        aimSrc = "name plate"
+        return def, x * s / UIScale() - fx, y * s / UIScale() - fy
+      end
+    end
+  end
+  -- no name plate to aim at: the mouse on the node is as exact
+  local cdef, cx, cy = CursorAim()
+  if cdef and (not def or cdef.key == def.key) then
+    if not softName then softName, softDef = cdef.name or ns.NodeName(cdef.key), true end
+    aimSrc = "mouse"
+    return cdef, cx, cy
+  end
+  return def
 end
 
 -- how the picked node is led to on the screen: "green"; "gray" with the reason (you cannot
@@ -442,7 +487,11 @@ local function Update(force)
   end
   label:ClearAllPoints()
   label:SetPoint("CENTER", f, "CENTER", ix, iy - (targetUp and 20 or 0))
-  label:SetText(format("%s  %d yd%s", name, floor(dist + 0.5), targetUp and "" or "  (spawn point)"))
+  -- green on a guess (the game named the node, not its place): said so, the place may be off
+  local _, _, src = ns.State(target)
+  local guess = targetUp and (src == "soft" or src == "tip")
+  label:SetText(format("%s  %s%d yd%s", name, guess and "~" or "", floor(dist + 0.5),
+    targetUp and (guess and "  (guess: point the mouse at it)" or "") or "  (spawn point)"))
   label:SetTextColor(c[1], c[2], c[3], 1)
   label:Show()
   shown = "lines"
@@ -453,10 +502,11 @@ local tr = {}
 local function Trace()
   local tk = target and target.k or nil
   if tr.shown == shown and tr.tk == tk and tr.up == targetUp and tr.sn == softName and tr.sd == softDef
-    and tr.sp == softPlate and tr.mode == aimMode and tr.note == aimNote then
+    and tr.sp == softPlate and tr.mode == aimMode and tr.note == aimNote and tr.src == aimSrc then
     return
   end
   tr.shown, tr.tk, tr.up, tr.sn, tr.sd, tr.sp, tr.mode, tr.note = shown, tk, targetUp, softName, softDef, softPlate, aimMode, aimNote
+  tr.src = aimSrc
   local t = "guide lines: " .. (shown or "nothing shown")
   if (shown == "lines" or shown == "glow") and tk then
     t = t .. " to " .. ns.NodeName(tk) .. (targetUp and " (green)" or " (red, spawn point)")
@@ -465,12 +515,15 @@ local function Trace()
     t = t .. format('; interact target "%s"%s, %s%s', softName, softDef and "" or " (no herb or vein)",
       softPlate and "name plate found" or "NO name plate", aimNote and (", " .. aimNote) or "")
   end
+  if aimSrc and shown == "aim" then
+    t = t .. "; aimed at the " .. aimSrc
+  end
   ns.Diag(t)
 end
 
 function ns.UpdateFeet(force)
   if not f then return end
-  softName, softDef, softPlate = nil, false, false
+  softName, softDef, softPlate, aimSrc = nil, false, false, nil
   aimMode, aimNote = nil, nil
   Update(force)
   Trace()
@@ -578,6 +631,11 @@ function ns.BuildFeet()
   mark:SetSize(34, 34)
   label = K.Text(f, 12, K.C.text, "CENTER")
   HideAll()
+  -- a name plate on the node the game picks: its exact place on the screen for the lines
+  if o.softAuto ~= false and SetCVar and GetCVar then
+    local ok, cur = pcall(GetCVar, "SoftTargetNameplateInteract")
+    if ok and cur ~= nil and tostring(cur) ~= "1" then pcall(SetCVar, "SoftTargetNameplateInteract", "1") end
+  end
   SLASH_AURELIAGATHERWHY1 = "/agwhy"
   SlashCmdList.AURELIAGATHERWHY = function() ns.FeetWhy() end
   f:SetScript("OnUpdate", function(_, el)
