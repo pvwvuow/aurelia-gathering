@@ -105,6 +105,9 @@ W.eq(#pts, builtin + (W.retail and 4 or 3), "built-in points plus the own nodes 
 local pb = ns.Nearest(1429, 0.42, 0.61, "peacebloom", 5)
 W.ok(pb, "the peacebloom point")
 W.eq(ns.State(pb), "gathered", "a gathered node is gray")
+for _, p in ipairs(ns.Points(1429)) do
+  W.ok(ns.State(p) ~= "active", "no point is green from gathering alone: " .. p.k)
+end
 
 -- a node you cannot gather yet is still remembered
 pos[1], pos[2] = 0.2, 0.2
@@ -193,14 +196,20 @@ pos[1], pos[2] = 0.2, 0.9
 ns.UpdateFeet(true)
 W.eq(ns.FeetTarget(), nil, "nothing up nearby: no guessing")
 W.eq(ns.FeetShown(), nil, "and no lines")
-db.opt.feetRed = true
-ns.UpdateFeet(true)
-ft, fup = ns.FeetTarget()
-W.ok(ft and not fup, "with the red option a spawn point is red")
-db.opt.feetRed = false
+if not W.retail then
+  db.opt.feetRed = true
+  ns.UpdateFeet(true)
+  ft, fup = ns.FeetTarget()
+  W.ok(ft and not fup, "with the red option a spawn point is red")
+  db.opt.feetRed = false
+end
 pos[1], pos[2] = kb.x, kb.y
 ns.UpdateFeet(true)
 W.eq(ns.FeetShown(), "glow", "standing on the node: it glows")
+W.tick(5)
+ns.UpdateFeet(true)
+W.ok(ns.FeetTarget() ~= kb, "standing on a green node with nothing to gather: it is gone, lead on")
+W.eq(ns.State(kb), "gathered", "and it is gray")
 pos[1], pos[2] = 0.42, 0.61
 db.opt.feet = false
 ns.UpdateFeet(true)
