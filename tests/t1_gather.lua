@@ -1,5 +1,5 @@
 -- Aurelia Gathering: detection, spawn points, live state, session, skill colors, tooltips,
--- minimap and world map pins, routes, the arrow and the window.
+-- minimap and world map pins, routes, the arrow, the guide lines and the window.
 local ns = W.ns
 local db = AureliaGatherDB
 W.ok(type(db) == "table", "saved variables exist")
@@ -174,6 +174,27 @@ W.ok(ns.MapDotsShown() > 0, "the route is drawn on the world map")
 local bad = ns.BuildRoute("ore", true)
 W.ok(not bad, "no route with fewer than three ore points")
 
+-- guide lines at the feet: red to a spawn point, green to a node that is up, a glow on the spot
+give("GetPlayerFacing", function() return 0 end)
+db.opt.feet = true
+ns.UpdateFeet(true)
+local ft, fup = ns.FeetTarget()
+W.ok(ft, "the guide lines have a target")
+W.ok(not fup, "a spawn point not seen up is red")
+W.eq(ns.FeetShown(), "lines", "the guide lines are shown")
+ns.live[ft] = { seen = time() }
+ns.UpdateFeet(true)
+ft, fup = ns.FeetTarget()
+W.ok(fup, "a node that is up is green")
+pos[1], pos[2] = ft.x, ft.y
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), "glow", "standing on the node: it glows")
+pos[1], pos[2] = 0.42, 0.61
+db.opt.feet = false
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), nil, "the guide lines can be turned off")
+db.opt.feet = true
+
 -- pointing at a tracking dot on the minimap (the cursor is 400 yd east, 133 yd north of you)
 GameTooltip:Hide()
 GameTooltip:SetOwner(Minimap, "ANCHOR_LEFT")
@@ -214,6 +235,8 @@ W.eq(#ns.ZoneRows(), 1, "one zone with own nodes")
 ns.ShowPage(5)
 W.ok(AureliaGatherHUD:IsShown(), "the session panel is shown once you gather")
 W.ok(ns.Report():find("5 nodes", 1, true), "the report")
+W.slash("/agather feet -60")
+W.eq(db.opt.feetY, -60, "the guide lines can be moved")
 
 ns.ClearRoute()
 W.eq(db.routes[1429], nil, "the route can be cleared")
