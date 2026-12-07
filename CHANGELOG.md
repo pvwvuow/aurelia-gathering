@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1
+
+- Spawn data fixed: points that can hold one of several nodes (copper or tin, fel iron or adamantite
+  and so on) were missing, so Elwynn copper and all Outland ore had no points. They are all in now.
+- New nodes: Netherdust Bush, Nethercite Deposit, Bloodthistle, Frozen Herb.
+
 ## 0.10.0
 
 - Every herb and ore spawn point of Classic, TBC and Wrath built in (CMaNGOS data), on the world map and minimap.
