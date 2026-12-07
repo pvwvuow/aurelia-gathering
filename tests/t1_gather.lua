@@ -138,7 +138,8 @@ for _, l in ipairs(GameTooltip._lines) do
   if l:find(want, 1, true) then found = true end
 end
 W.ok(found, "the world tooltip of a node gets the Aurelia line")
-W.eq(ns.State(ns.Nearest(1429, 0.55, 0.30, "kingsblood", 5)), "active", "a node you point at is up (green)")
+local kb = ns.Nearest(1429, 0.55, 0.30, "kingsblood", 5)
+W.eq(ns.State(kb), "active", "a node you point at is up (green)")
 
 -- minimap pins near 0.42/0.61
 pos[1], pos[2] = 0.42, 0.61
@@ -174,19 +175,30 @@ W.ok(ns.MapDotsShown() > 0, "the route is drawn on the world map")
 local bad = ns.BuildRoute("ore", true)
 W.ok(not bad, "no route with fewer than three ore points")
 
--- guide lines at the feet: red to a spawn point, green to a node that is up, a glow on the spot
+-- guide lines at the feet: only to nodes that are up; the most valuable one green, the others gray
 give("GetPlayerFacing", function() return 0 end)
 db.opt.feet = true
+db.opt.feetRed = false
+pos[1], pos[2] = 0.5, 0.4
+local pb2 = ns.Nearest(1429, 0.5, 0.4, "peacebloom", 600)
+W.ok(pb2, "a peacebloom near")
+ns.live[pb2] = { seen = time() }
 ns.UpdateFeet(true)
 local ft, fup = ns.FeetTarget()
-W.ok(ft, "the guide lines have a target")
-W.ok(not fup, "a spawn point not seen up is red")
+W.ok(ft and fup, "the guide lines lead to a node that is up")
+W.eq(ft and ft.k, "kingsblood", "the more valuable node gets the green lines")
+W.eq(ns.FeetOthers(), 1, "the other node that is up gets a gray line")
 W.eq(ns.FeetShown(), "lines", "the guide lines are shown")
-ns.live[ft] = { seen = time() }
+pos[1], pos[2] = 0.2, 0.9
+ns.UpdateFeet(true)
+W.eq(ns.FeetTarget(), nil, "nothing up nearby: no guessing")
+W.eq(ns.FeetShown(), nil, "and no lines")
+db.opt.feetRed = true
 ns.UpdateFeet(true)
 ft, fup = ns.FeetTarget()
-W.ok(fup, "a node that is up is green")
-pos[1], pos[2] = ft.x, ft.y
+W.ok(ft and not fup, "with the red option a spawn point is red")
+db.opt.feetRed = false
+pos[1], pos[2] = kb.x, kb.y
 ns.UpdateFeet(true)
 W.eq(ns.FeetShown(), "glow", "standing on the node: it glows")
 pos[1], pos[2] = 0.42, 0.61
@@ -207,6 +219,16 @@ for _, n in ipairs(db.nodes[1429]) do
 end
 W.ok(sl, "a dot pointed at on the minimap becomes a node")
 W.eq(ns.State(sl), "active", "and it is up (green)")
+-- the mouse moves on to another dot and the game only changes the text of the shown tooltip
+GameTooltip:ClearLines()
+GameTooltip:AddLine("Earthroot")
+ns.PollMinimapTip()
+local er
+for _, n in ipairs(db.nodes[1429]) do
+  if n.k == "earthroot" then er = n end
+end
+W.ok(er and ns.State(er) == "active", "a changed minimap tooltip is read again")
+GameTooltip:Hide()
 
 -- a rare node up nearby: warning and sound
 local warnings = #W.warnings
