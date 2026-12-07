@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- Guide lines at your feet: two lines lead to the nearest herb or ore. Green with the item when the
+  node is up, red when only the spawn point is known. They shrink as you come closer, and the spot
+  glows when you stand on it. /agather lines turns them on or off, /agather feet <offset> moves them.
+
 ## 0.10.1
 
 - Spawn data fixed: points that can hold one of several nodes (copper or tin, fel iron or adamantite

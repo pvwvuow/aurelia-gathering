@@ -419,6 +419,7 @@ local function BuildRoutePage(p)
     { "arrow", "Arrow to the next stop" },
     { "routeMini", "Route on the minimap" },
     { "routeMap", "Route on the world map" },
+    { "feet", "Guide lines at your feet to the nearest herb or ore" },
   }
   for i, o in ipairs(list) do
     local key = o[1]
@@ -429,11 +430,13 @@ local function BuildRoutePage(p)
     cb:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -94 - (i - 1) * 24)
     checks[#checks + 1] = cb
   end
-  local note = Wrap(p, 11, C.dim, -200, 80)
+  local note = Wrap(p, 11, C.dim, -220, 110)
   note:SetText("The route is a closed loop through the spawn points of this zone, grouped into stops of 35 yards. "
     .. "Green pins are nodes you saw up a moment ago (point at the yellow dots of Find Herbs / Find Minerals on the "
     .. "minimap, or at the node itself), gray pins were just gathered. The game does not tell addons where the dots are, "
-    .. "so a point is only green once you have seen it.")
+    .. "so a point is only green once you have seen it.\n\nGuide lines: green with the item when the nearest node is up, "
+    .. "red when only its spawn point is known. They get shorter as you come closer and the spot glows when you stand "
+    .. "on it. /agather feet <offset> moves them up or down (default -40), /agather lines turns them off.")
   page[3] = function()
     info:SetText(ns.RouteInfo())
     for _, cb in ipairs(checks) do cb.Refresh() end
@@ -478,6 +481,7 @@ local OPTIONS = {
   { "builtin", "Built-in spawn points (Classic, TBC, Wrath)" },
   { "mmPins", "Nodes on the minimap" },
   { "mapPins", "Nodes on the world map" },
+  { "feet", "Guide lines at your feet (green: node is up, red: spawn point)" },
   { "worldTip", "Skill line on herb and ore tooltips in the world" },
   { "alerts", "Warning and sound when a rare node is up (Black Lotus ...)" },
   { "herb", "Show herbs" },
@@ -558,6 +562,18 @@ local function Slash(msg)
     ns.ShowPage(5)
   elseif cmd == "track" then
     ns.ToggleTracking()
+  elseif cmd == "lines" then
+    ns.db.opt.feet = not ns.db.opt.feet
+    K.Print(ns.db.opt.feet and "guide lines on." or "guide lines off.")
+  elseif cmd:find("^feet") then
+    local n = tonumber(cmd:match("^feet%s+(%-?%d+)$") or "")
+    if n then
+      ns.db.opt.feetY = n
+      if ns.PlaceFeet then ns.PlaceFeet() end
+      K.Print(format("guide lines at %d (0 is the middle of the screen).", n))
+    else
+      K.Print("/agather feet <offset>: move the guide lines up (e.g. 0) or down (e.g. -80). Now " .. tostring(ns.db.opt.feetY or -40) .. ".")
+    end
   elseif cmd == "herbs" or cmd == "ore" or cmd == "both" then
     local ok, m = ns.BuildRoute((cmd == "herbs") and "herb" or cmd)
     K.Print(ok and "building the route..." or m)
@@ -565,13 +581,15 @@ local function Slash(msg)
     K.Print("/agather  window   |  /agather hud  session panel on/off")
     K.Print("/agather guide | route | zones | options | new | track")
     K.Print("/agather herbs | ore | both  build a route for this zone")
+    K.Print("/agather lines  guide lines on/off  |  /agather feet <offset>  move them")
   end
 end
 
 function ns.BuildUI()
   BuildHUD()
   BuildArrow()
-  win = K.Window("AureliaGatherWindow", "Aurelia  |cff9a968fGathering|r", 660, 480, ns.db.winPos)
+  if ns.BuildFeet then ns.BuildFeet() end
+  win = K.Window("AureliaGatherWindow", "Aurelia  |cff9a968fGathering|r", 660, 500, ns.db.winPos)
   BuildSession(NewPage(1))
   BuildGuide(NewPage(2))
   BuildRoutePage(NewPage(3))
