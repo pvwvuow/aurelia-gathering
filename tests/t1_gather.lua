@@ -48,6 +48,7 @@ W.items[2447] = { name = "Peacebloom", q = 1, class = 7 }
 W.items[3356] = { name = "Kingsblood", q = 1, class = 7 }
 W.items[2835] = { name = "Rough Stone", q = 1, class = 7 }
 W.items[765] = { name = "Silverleaf", q = 1, class = 7 }
+W.items[99001] = { name = "Frilled Lichen", q = 1, class = 7 }
 
 -- built-in spawn points for the test zone (world yards): 3 peacebloom, 1 silverleaf.
 -- 780,240 is map 0.42/0.61, 1000,0 is 0.5/0.5, 600,-300 is 0.6/0.7, 1200,200 is 0.433/0.4
@@ -343,6 +344,55 @@ _G.UnitName = function(u, ...)
 end
 W.tick(500)
 if not W.retail then
+  -- pointing at a node in the world from afar: the only spawn point of that kind around is it
+  local far = ns.Nearest(1429, 0.5, 0.5, "peacebloom", 3)
+  W.ok(far and ns.State(far) ~= "active", "a spawn point 80 yd away that is not up")
+  pos[1], pos[2] = 0.5 + 80 / 3000, 0.5
+  GameTooltip:Hide()
+  GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+  GameTooltip:ClearLines()
+  GameTooltip:AddLine("Peacebloom")
+  GameTooltip:Show()
+  W.eq(ns.State(far), "active", "pointing at a node in the world 80 yd away turns its spawn point green")
+  GameTooltip:Hide()
+  -- 16 yd from a green node (where the game picks nodes by itself): lines long enough to see
+  pos[1], pos[2] = 0.5 + 16 / 3000, 0.5
+  ns.UpdateFeet(true)
+  W.eq(ns.FeetShown(), "lines", "a green node 16 yd away gets the guide lines")
+  W.ok(ns.FeetLength() >= 60, "and they are long enough to be seen")
+  W.tick(300)
+  ns.UpdateFeet(true)
+end
+-- something in the world that is no node: the report tells what it was
+GameTooltip:Hide()
+GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+GameTooltip:ClearLines()
+GameTooltip:AddLine("Old Barrel")
+GameTooltip:Show()
+GameTooltip:Hide()
+local barrel = false
+for _, d in ipairs(ns.diag) do
+  if d.t:find("Old Barrel", 1, true) then barrel = true end
+end
+W.ok(barrel, "a world tooltip that is no node is in the report")
+-- a herb the data does not know (a server's own): once gathered, its name is a node
+W.eq(ns.DefByName("Frilled Lichen"), nil, "a herb the data does not know")
+gather("Frilled Lichen", 2366, { { 99001, 1 } }, 0.8, 0.8)
+local fdef = ns.DefByName("Frilled Lichen")
+W.ok(fdef and fdef.kind == "herb" and fdef.key == "n:frilled lichen", "once gathered, its name is a herb node")
+local fl = ns.Nearest(1429, 0.8, 0.8, "n:frilled lichen", 5)
+W.eq(fl and ns.State(fl), "gathered", "its spot is gray after the gather")
+W.tick(40)
+pos[1], pos[2] = 0.8 + 10 / 3000, 0.8
+soft = "Frilled Lichen"
+ns.OnSoftTarget()
+W.eq(ns.State(fl), "active", "and the game picking it again turns the spot green")
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), "lines", "and it is led to")
+soft = nil
+W.tick(300)
+ns.UpdateFeet(true)
+if not W.retail then
   local sp2 = ns.Nearest(1429, 0.5, 0.5, "peacebloom", 3)
   W.ok(sp2 and ns.State(sp2) ~= "active", "a spawn point that is not up")
   pos[1], pos[2] = 0.5 + 25 / 3000, 0.5
@@ -367,6 +417,11 @@ soft = "Silverleaf"
 ns.UpdateFeet(true)
 W.eq(ns.FeetShown(), "aim", "the node the game has picked is led to on the screen")
 W.eq(ns.FeetAim(), "green", "with the green lines when you can gather it")
+local traced = false
+for _, d in ipairs(ns.diag) do
+  if d.t:find("guide lines: aim", 1, true) and d.t:find("name plate found", 1, true) then traced = true end
+end
+W.ok(traced, "what the guide lines show is in the report")
 W.ok(#ns.FeetWhy() >= 6, "the report with a soft target")
 AureliaGatherCopyBox:Hide()
 -- the name plate is found in the list of name plates when the game does not hand it out directly

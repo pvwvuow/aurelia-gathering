@@ -23,6 +23,8 @@ local GRAY = { 0.75, 0.75, 0.75 }
 
 local f, lineL, lineR, icon, label, glow, tipGlow, mark, markBack, aimLine
 local aimMode, aimNote
+local softName, softDef, softPlate
+local lastLen
 local SKILL = { herb = "Herbalism", ore = "Mining" }
 local sec, others = {}, {}
 local values = {}
@@ -92,22 +94,32 @@ local function Value(p)
 end
 ns.NodeValue = Value
 
+-- why a node that is up is not led to (nil: it is). A kind you turned off or hide, or one you
+-- cannot gather yet. A node with no skill-up left is led to: it is up, and it is worth its item.
+local function NotLed(p)
+  local o = ns.db.opt
+  if (p.kind == "herb" and not o.herb) or (p.kind == "ore" and not o.ore) or (o.hide and o.hide[p.k]) then
+    return "a kind you hide"
+  end
+  if not ns.RouteUsable(p, false) then return "skill too low" end
+  return nil
+end
+
 -- the most valuable node that is up nearby (green) and the other ones (gray); with the red option
 -- the nearest spawn point when nothing is up
 local function Pick(map, px, py)
   wipe(others)
   local ups, any, dAny = {}, nil, nil
   for _, p in ipairs(ns.Points(map)) do
-    if ns.Visible(p) and ns.RouteUsable(p, false) then
-      local st = ns.State(p)
-      if st ~= "gathered" then
+    local st = ns.State(p)
+    if st == "active" then
+      if not NotLed(p) then
         local d = ns.Dist(map, px, py, p.x, p.y)
-        if st == "active" then
-          if d <= MAX_RANGE then ups[#ups + 1] = { p = p, d = d, v = Value(p) } end
-        elseif not dAny or d < dAny then
-          any, dAny = p, d
-        end
+        if d <= MAX_RANGE then ups[#ups + 1] = { p = p, d = d, v = Value(p) } end
       end
+    elseif st ~= "gathered" and ns.Visible(p) and ns.RouteUsable(p, false) then
+      local d = ns.Dist(map, px, py, p.x, p.y)
+      if not dAny or d < dAny then any, dAny = p, d end
     end
   end
   if #ups > 0 then
@@ -131,6 +143,7 @@ local function PlatePos(plate)
 end
 
 local function SoftAim()
+  softName, softDef, softPlate = nil, false, false
   if not f then return nil end
   local def, name, what = ns.SoftNode()
   if not name and not what then return nil end
@@ -138,7 +151,9 @@ local function SoftAim()
   if not def and plate then
     local pn = ns.PlateName(plate)
     def = pn and ns.DefByName(pn) or nil
+    name = name or pn
   end
+  softName, softDef, softPlate = name or what, def ~= nil, plate ~= nil
   if not def then return nil end
   if not plate then return def end
   local okC, x, y, s = pcall(PlatePos, plate)
@@ -179,6 +194,7 @@ function ns.FeetTarget() return target, targetUp end
 function ns.FeetShown() return shown end
 function ns.FeetOthers() return #others end
 function ns.FeetAim() return aimMode, aimNote end
+function ns.FeetLength() return lastLen end
 
 local function Others(map, px, py, w, h, face, also)
   local used = 0
@@ -194,7 +210,7 @@ local function Others(map, px, py, w, h, face, also)
     local east, north = (p.x - px) * w, -(p.y - py) * h
     local dist = sqrt(east * east + north * north)
     local rel = rad(K.Angle(north, east) - 90) - face
-    local L = min(130, max(14, dist * 0.9))
+    local L = min(130, 30 + dist * 0.9)
     Line(t, 0, 0, -sin(rel) * L, cosf(rel) * L, 1, GRAY, 0.35)
   end
   for i = used + 1, #sec do sec[i]:Hide() end
@@ -249,8 +265,7 @@ local function DrawAim(def, ax, ay, now, mode, note)
   shown = "aim"
 end
 
-function ns.UpdateFeet(force)
-  if not f then return end
+local function Update(force)
   local o = ns.db.opt
   if not o.feet then
     HideAll()
@@ -354,10 +369,13 @@ function ns.UpdateFeet(force)
   -- direction on the screen: up is where the character faces
   local rel = rad(K.Angle(north, east) - 90) - face
   local dx, dy = -sin(rel), cosf(rel)
-  local L = min(170, max(16, dist * 1.1))
-  local thick = min(4, 1.4 + dist / 60)
-  local spread = min(16, max(5, dist / 5))
+  -- never so short that they cannot be seen: the game picks a node by itself only from about
+  -- 16 yd, so most of the time the node is close when it turns green
+  local L = min(190, 44 + dist * 1.5)
+  local thick = min(4, 2 + dist / 60)
+  local spread = min(16, max(7, dist / 5))
   local tx, ty = dx * L, dy * L
+  lastLen = L
   local a = targetUp and 0.9 or 0.75
   Line(lineL, -spread, 0, tx, ty, thick, c, a)
   Line(lineR, spread, 0, tx, ty, thick, c, a)
@@ -389,6 +407,34 @@ function ns.UpdateFeet(force)
   shown = "lines"
 end
 
+-- what the guide lines show goes into the report (/agwhy) every time it changes
+local tr = {}
+local function Trace()
+  local tk = target and target.k or nil
+  if tr.shown == shown and tr.tk == tk and tr.up == targetUp and tr.sn == softName and tr.sd == softDef
+    and tr.sp == softPlate and tr.mode == aimMode and tr.note == aimNote then
+    return
+  end
+  tr.shown, tr.tk, tr.up, tr.sn, tr.sd, tr.sp, tr.mode, tr.note = shown, tk, targetUp, softName, softDef, softPlate, aimMode, aimNote
+  local t = "guide lines: " .. (shown or "nothing shown")
+  if (shown == "lines" or shown == "glow") and tk then
+    t = t .. " to " .. ns.NodeName(tk) .. (targetUp and " (green)" or " (red, spawn point)")
+  end
+  if softName then
+    t = t .. format('; interact target "%s"%s, %s%s', softName, softDef and "" or " (no herb or vein)",
+      softPlate and "name plate found" or "NO name plate", aimNote and (", " .. aimNote) or "")
+  end
+  ns.Diag(t)
+end
+
+function ns.UpdateFeet(force)
+  if not f then return end
+  softName, softDef, softPlate = nil, false, false
+  aimMode, aimNote = nil, nil
+  Update(force)
+  Trace()
+end
+
 -- /agwhy: why the guide lines show what they show (or nothing), as a copyable report
 local SRC = { mini = "minimap dot", soft = "soft target", tip = "world tooltip", fail = "failed cast", near = "near you" }
 function ns.FeetWhy()
@@ -413,8 +459,7 @@ function ns.FeetWhy()
       if st == "active" then
         up = up + 1
         local d = ns.Dist(map, px, py, p.x, p.y)
-        local why = (not ns.Visible(p) and "hidden kind") or (not ns.RouteUsable(p, false) and "skill too low")
-          or (d > MAX_RANGE and "too far") or "ok"
+        local why = NotLed(p) or (d > MAX_RANGE and "too far") or "ok"
         list[#list + 1] = { d = d, t = format("  %s  %d yd  %s  (%s, %d s ago%s)", ns.NodeName(p.k), floor(d + 0.5), why,
           SRC[src or ""] or "seen", age or 0, p.b and "" or ", own node") }
       end
@@ -423,8 +468,8 @@ function ns.FeetWhy()
     out[#out + 1] = format("points on this map: %d, green now: %d", #pts, up)
     for i = 1, min(#list, 8) do out[#out + 1] = list[i].t end
     if up == 0 then
-      out[#out + 1] = "nothing is green: a node turns green when you point at its yellow dot on the minimap,"
-      out[#out + 1] = "  or when the game picks it as you come near (interact target, the icon above the node)"
+      out[#out + 1] = "nothing is green: a node turns green when you point at its yellow dot on the minimap or"
+      out[#out + 1] = "  at the node itself, or when the game picks it as you come near (about 16 yd, its limit)"
     end
   end
   out[#out + 1] = format("skills: Herbalism %s, Mining %s", tostring(ns.Rank("herb") or "none"), tostring(ns.Rank("ore") or "none"))
