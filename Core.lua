@@ -534,6 +534,9 @@ local function OnSent(unit, a, b, c)
     kind, name = KindOf(a), Str(c)
   end
   if not kind then return end
+  -- a second click while the loot of the node you just gathered is on its way must not take its
+  -- place: that gather would be lost, and the second cast (it fails) would name the spot up again
+  if pending and pending.done and not pending.looted and GetTime() - (pending.doneAt or 0) < 3 then return end
   name = name or ns.TooltipNode()
   local map, x, y = ns.PlayerPos()
   pending = { kind = kind, name = name, guid = guid, map = map, x = x, y = y, at = GetTime() }
@@ -557,6 +560,7 @@ local function OnSucceeded(unit, ...)
   local p = pending
   if unit ~= "player" or not p or not Matches(p, ...) then return end
   p.done = true
+  p.doneAt = GetTime()
   -- no loot window at all (a full bag, an addon that hides it): still count the node
   C_Timer.After(2, function()
     if pending == p and not p.looted then Finish(p, nil, true) end
@@ -571,7 +575,7 @@ local function OnFailed(unit, ...)
   if def and p.map and p.x then
     Record(p.map, p.x, p.y, def.key, p.kind, false)
     -- the node is right there (you could not gather it): up, but no warning for your own cast
-    if ns.MarkSeen then ns.MarkSeen(p.map, p.x, p.y, def.key, 20, true) end
+    if ns.MarkSeen then ns.MarkSeen(p.map, p.x, p.y, def.key, 20, true, "fail") end
     ns.Changed()
   end
 end

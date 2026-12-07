@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0
+
+- The node you just gathered no longer turns green again. It lingers while you loot it and still
+  named itself (soft target, tooltip, a second click that fails): for 30 seconds after a gather
+  that spot stays gray. A second click during the loot no longer loses the gather either.
+- A yellow dot that is on no built-in spawn point gets its own green frame right on the dot, and
+  the guide lines lead there. Before, the frame beside it stayed as it was and nothing turned
+  green. When you gather it, the frame moves to the exact place.
+- Soft target and world tooltip only tell that a node is near, not where: the point they turn
+  green is a guess. It lasts 4 minutes instead of 7 and goes gray with any gather of that kind
+  within 60 yards, so no green ghost stays behind. The soft target reaches 45 yards now.
+- Exact guide lines: when the game puts its icon above a herb or vein in reach, the lines end
+  right on it on the screen (also for a node on no known point).
+- The tooltip of another addon's map pin no longer marks a node up. /agwhy shows how each green
+  node was seen and how long ago. Minimap view radius fixed for clients without the radius API.
+
 ## 0.11.3
 
 - /agwhy: a copyable report of what the guide lines see (green nodes near you, why one is not
