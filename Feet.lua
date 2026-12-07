@@ -237,6 +237,46 @@ function ns.UpdateFeet(force)
   shown = "lines"
 end
 
+-- /agwhy: why the guide lines show what they show (or nothing), as a copyable report
+function ns.FeetWhy()
+  local o = ns.db.opt
+  local out = {}
+  local okV, ver = pcall(function()
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    return get and get(ADDON, "Version")
+  end)
+  out[#out + 1] = "Aurelia Gathering " .. tostring(okV and ver or "?")
+  out[#out + 1] = "guide lines: " .. (o.feet and "on" or "OFF (/agather lines turns them on)")
+  out[#out + 1] = "red to spawn points: " .. (o.feetRed and "on" or "off (only green nodes are led to)")
+  local map, px, py = ns.PlayerPos()
+  out[#out + 1] = "position: " .. (map and format("map %d  %.1f %.1f", map, px * 100, py * 100) or "unknown here (instance?)")
+  out[#out + 1] = "facing: " .. (ns.FacingAny() and "readable" or "NOT readable here: no lines")
+  out[#out + 1] = "combat, taxi or dead: " .. (Busy() and "YES: lines hidden" or "no")
+  if map then
+    local pts = ns.Points(map)
+    local up, list = 0, {}
+    for _, p in ipairs(pts) do
+      if ns.State(p) == "active" then
+        up = up + 1
+        local d = ns.Dist(map, px, py, p.x, p.y)
+        local why = (not ns.Visible(p) and "hidden kind") or (not ns.RouteUsable(p, false) and "skill too low")
+          or (d > MAX_RANGE and "too far") or "ok"
+        list[#list + 1] = { d = d, t = format("  %s  %d yd  %s", ns.NodeName(p.k), floor(d + 0.5), why) }
+      end
+    end
+    table.sort(list, function(a, b) return a.d < b.d end)
+    out[#out + 1] = format("points on this map: %d, green now: %d", #pts, up)
+    for i = 1, min(#list, 8) do out[#out + 1] = list[i].t end
+    if up == 0 then
+      out[#out + 1] = "nothing is green: point at a yellow dot on the minimap (Find Herbs / Find Minerals on)"
+    end
+  end
+  out[#out + 1] = "target: " .. (target and (ns.NodeName(target.k) .. (targetUp and " (green)" or " (red)")) or "none")
+    .. ",  shown: " .. tostring(shown or "nothing")
+  K.CopyBox("Aurelia Gathering: guide lines", table.concat(out, "\n"))
+  return out
+end
+
 function ns.PlaceFeet()
   if not f then return end
   f:ClearAllPoints()
@@ -267,6 +307,8 @@ function ns.BuildFeet()
   icon:SetSize(24, 24)
   label = K.Text(f, 12, K.C.text, "CENTER")
   HideAll()
+  SLASH_AURELIAGATHERWHY1 = "/agwhy"
+  SlashCmdList.AURELIAGATHERWHY = function() ns.FeetWhy() end
   f:SetScript("OnUpdate", function(_, el)
     acc = acc + (tonumber(el) or 0)
     if acc < 0.03 then return end
