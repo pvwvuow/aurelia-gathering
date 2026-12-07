@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.1
+
+- A mark above the node the game has picked near you: the item it gives in a square frame,
+  right above the game's own icon, so the node is seen from afar. The guide lines end on it.
+- A node you cannot gather yet (skill too low) is no longer passed over in silence: it gets thin
+  gray lines and the label says what it needs ("needs Herbalism 70, you have 64"). The same
+  thin gray line when a more valuable node is up elsewhere.
+- A node with no skill-up left was hidden from the guide lines when the game picked it. It is
+  led to now: it is right there.
+- The name plate of the picked node is found in the list of name plates too, and its name is
+  read from the plate when the game gives no name. A picked node that is behind you is named
+  under your feet ("close by, turn around").
+- /agwhy tells much more: what the game's interact target is (name and object id), whether it
+  is a herb or vein, its name plate, the interact settings, your skills, and the last 20 things
+  the game told the addon (minimap dots you pointed at, tooltips, interact targets) with what
+  was done with each.
+
 ## 0.12.0
 
 - The node you just gathered no longer turns green again. It lingers while you loot it and still

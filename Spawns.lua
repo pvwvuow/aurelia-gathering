@@ -25,6 +25,19 @@ local bounds, conts, builtin, merged = {}, {}, {}, {}
 local live = setmetatable({}, { __mode = "k" })
 ns.live = live
 
+-- the last things the game told about nodes (the newest last), for /agwhy
+local diag = {}
+ns.diag = diag
+function ns.Diag(text)
+  local last = diag[#diag]
+  if last and last.t == text then
+    last.at, last.n = time(), last.n + 1
+    return
+  end
+  diag[#diag + 1] = { at = time(), t = text, n = 1 }
+  if #diag > 20 then table.remove(diag, 1) end
+end
+
 function ns.ResetSpawns()
   wipe(bounds)
   wipe(conts)
@@ -373,10 +386,12 @@ local function OnMinimapTip(tt, lines, mayRecord)
   -- the dot is about a tenth of the view radius wide and the cursor is somewhere on it: that is
   -- the tolerance, not more, so the frame that turns green is the one of that dot
   local tol = math.max(10, radius * 0.07)
-  local changed = false
-  for _, line in ipairs(lines or Lines(tt)) do
+  local changed, known = false, false
+  lines = lines or Lines(tt)
+  for _, line in ipairs(lines) do
     local def = ns.DefByName(line)
     if def then
+      known = true
       local p, was, locked = ns.MarkSeen(map, x, y, def.key, tol, false, "mini")
       if not p and not locked then
         -- a dot you pointed at before sits where the cursor was then: a few pixels off
@@ -388,8 +403,11 @@ local function OnMinimapTip(tt, lines, mayRecord)
         if q then p, was = ns.MarkPoint(q, false, "mini") end
       end
       if p and not was then changed = true end
+      ns.Diag(format('minimap dot "%s": %s', line,
+        p and "green" or (locked and "the spot you just gathered, ignored" or "no place for it")))
     end
   end
+  if not known and lines[1] then ns.Diag(format('minimap tooltip "%s": not a herb or vein I know', lines[1])) end
   if changed then ns.Changed() end
 end
 
@@ -454,6 +472,8 @@ local function OnTooltipShow(tt)
       local p, was = ns.MarkPoint(only, false, "tip")
       if p and not was then ns.Changed() end
     end
+    ns.Diag(format('world tooltip "%s": %d spawn point(s) of it within 45 yd%s', def.name, near,
+      near == 1 and ", green" or ", none turned green"))
   end
   if not ns.db.opt.worldTip then return end
   local line, c = ns.SkillLine(def.key, def.kind)
@@ -465,10 +485,66 @@ local function OnTooltipShow(tt)
   tipBusy = false
 end
 
--- soft target (clients with interact targeting): the game names a node within its reach, not
--- where it is. A point of that kind in reach that is green already is that node; else the
--- nearest spawn point of that kind in reach turns green, as a guess. When the nearest one is the
--- spot you just gathered, it is the node fading away and nothing turns green.
+-- soft target (clients with interact targeting): the game picks a herb or vein within its reach
+-- by itself and puts an icon above it (on a name plate). It names the node, not where it is.
+local function Call(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, v = pcall(fn, ...)
+  if ok and v ~= nil and not K.Secret(v) then return v end
+  return nil
+end
+
+-- what the interact target is: the node (nil when it is no herb or vein), its name and what
+-- kind of thing it is ("GameObject 1621"). Name and kind are both nil when there is no target.
+function ns.SoftNode()
+  local name = ns.Str(Call(_G.UnitName, "softinteract"))
+  local guid = ns.Str(Call(_G.UnitGUID, "softinteract"))
+  if not name and not guid then return nil end
+  local what
+  if guid then
+    local id = guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)")
+    what = (guid:match("^(%a+)") or "?") .. (id and (" " .. id) or "")
+  end
+  return (name and ns.DefByName(name) or nil), name, what
+end
+
+-- the name plate of the interact target (asked for directly, else found in the list of plates)
+function ns.SoftPlate()
+  local NP = _G.C_NamePlate
+  if type(NP) ~= "table" then return nil end
+  local plate = Call(NP.GetNamePlateForUnit, "softinteract")
+  if type(plate) == "table" then return plate end
+  local list = Call(NP.GetNamePlates)
+  local same = _G.UnitIsUnit
+  if type(list) ~= "table" or type(same) ~= "function" then return nil end
+  local ok, found = pcall(function()
+    for _, pl in pairs(list) do
+      local tok = pl.namePlateUnitToken
+      if type(tok) == "string" and same(tok, "softinteract") then return pl end
+    end
+  end)
+  if ok and type(found) == "table" then return found end
+  return nil
+end
+
+function ns.PlateName(plate)
+  local ok, t = pcall(function()
+    local fs = plate.UnitFrame and plate.UnitFrame.name
+    return fs and fs:GetText()
+  end)
+  return ok and ns.Str(t) or nil
+end
+
+local SOFT_CVARS = { "SoftTargetInteract", "SoftTargetInteractArc", "SoftTargetInteractRange", "SoftTargetIconInteract",
+  "SoftTargetIconGameObject" }
+function ns.SoftCVars()
+  local out = {}
+  for _, k in ipairs(SOFT_CVARS) do
+    out[#out + 1] = k:sub(11) .. " " .. tostring(Call(_G.GetCVar, k))
+  end
+  return table.concat(out, ", ")
+end
+
 local function SoftReach()
   local ok, v = pcall(GetCVar, "SoftTargetInteractRange")
   v = ok and tonumber(v) or nil
@@ -476,15 +552,30 @@ local function SoftReach()
   return v + 10
 end
 
+-- A point of that kind in reach that is green already is that node; else the nearest spawn
+-- point of that kind in reach turns green, as a guess. When the nearest one is the spot you just
+-- gathered, it is the node fading away and nothing turns green. With no spawn point of that kind
+-- in reach the node is still led to on the screen (Feet.lua), by its name plate.
 local function OnSoftTarget()
   if not ns.db then return end
-  local un = _G.UnitName
-  if not un then return end
-  local ok, name = pcall(un, "softinteract")
-  local def = ok and ns.DefByName(name) or nil
-  if not def then return end
+  local def, name, what = ns.SoftNode()
+  if not name and not what then return end
+  if not def then
+    local plate = ns.SoftPlate()
+    local pn = plate and ns.PlateName(plate) or nil
+    def = pn and ns.DefByName(pn) or nil
+    name = name or pn
+  end
+  local tag = format('interact target "%s" (%s)', name or "no name", what or "?")
+  if not def then
+    ns.Diag(tag .. ": not a herb or vein I know")
+    return
+  end
   local map, px, py = ns.PlayerPos()
-  if not map then return end
+  if not map then
+    ns.Diag(tag .. ": your position is not readable here")
+    return
+  end
   local reach = SoftReach()
   local best, bd, green, gd
   for _, q in ipairs(ns.Points(map)) do
@@ -497,8 +588,13 @@ local function OnSoftTarget()
     end
   end
   local pick = green or best
-  if not pick then return end
-  local p, was = ns.MarkPoint(pick, false, "soft")
+  if not pick then
+    ns.Diag(format("%s: no spawn point of it within %d yd, led to on the screen only", tag, reach))
+    return
+  end
+  local p, was, locked = ns.MarkPoint(pick, false, "soft")
+  ns.Diag(tag .. (locked and ": the spot you just gathered, ignored"
+    or format(": its spawn point %d yd from you is green", math.floor((green and gd or bd) + 0.5))))
   if p and not was then ns.Changed() end
 end
 ns.OnSoftTarget = OnSoftTarget
