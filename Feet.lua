@@ -1,6 +1,6 @@
 -- Aurelia Gathering: two guide lines at the feet of your character that lead to the nearest herb
--- or ore. Green: the node is up (seen a moment ago), with the item it gives next to the lines.
--- Red: only a spawn point (it may be gathered, not spawned yet, or simply far). The lines get
+-- or ore that the game has shown you up (its yellow dot on the minimap, the node itself), with
+-- the item it gives next to the lines. Red (option): also spawn points not seen up. The lines get
 -- shorter and thinner as you come closer, and a glow marks the spot when you stand on it.
 -- Addons cannot draw in the 3D world: the lines sit where your character stands on the screen
 -- (/agather feet <offset> moves them) and point the way relative to where your character faces.
@@ -53,7 +53,7 @@ local function Busy()
   return ok and v and true or false
 end
 
--- the nearest node that is up (green), else the nearest spawn point (red)
+-- the nearest node that is up (green); with the red option also the nearest spawn point
 local function Pick(map, px, py)
   local up, dUp, any, dAny
   for _, p in ipairs(ns.Points(map)) do
@@ -68,6 +68,10 @@ local function Pick(map, px, py)
         end
       end
     end
+  end
+  if not ns.db.opt.feetRed then
+    -- only nodes the game has shown you up (the yellow dot, the node itself): never a guess
+    return up, up ~= nil
   end
   if up and (dUp <= UP_RANGE or not any) then return up, true end
   return any, false

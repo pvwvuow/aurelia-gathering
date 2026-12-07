@@ -1,10 +1,11 @@
 -- Aurelia Gathering: the built-in spawn points (Nodes*.lua, from the CMaNGOS world databases)
 -- and the live state of every point. The game gives addons no list of the yellow tracking dots,
--- so a point turns green (up now) when you point at its dot on the minimap or at the node in the
--- world, or start gathering it, and gray when it has been gathered.
+-- so a point turns green (up now) when the game itself names the node: its tooltip when you point
+-- at the yellow dot on the minimap or at the node in the world, the soft target when you walk up
+-- to it, or the cast when you gather it. It turns gray when it has been gathered.
 local ADDON, ns = ...
 local K = ns.K
-local cos, sin = math.cos, math.sin
+local cos, sin, abs = math.cos, math.sin, math.abs
 
 ns.SPAWNS = ns.SPAWNS or {}
 ns.RARE = { blacklotus = true, frostlotus = true, goldenlotus = true, manathistle = true, khoriumvein = true, titaniumvein = true }
@@ -173,14 +174,16 @@ local function Alert(p)
   K.Print(msg)
 end
 
+-- returns the point and whether it was green already
 function ns.MarkSeen(map, x, y, key, maxY)
   local p = ns.Nearest(map, x, y, key, maxY or 30)
   if not p then return nil end
+  local was = ns.State(p) == "active"
   local s = live[p] or {}
   s.seen = time()
   live[p] = s
   if ns.RARE[p.k] and ns.db.opt.alerts then Alert(p) end
-  return p
+  return p, was
 end
 
 function ns.MarkGathered(map, x, y, key)
@@ -262,8 +265,10 @@ local function Lines(tt)
   return out
 end
 
--- the tooltip of Blizzard's tracking dots on the minimap: the cursor is on the dot
-local function OnMinimapTip(tt)
+-- the tooltip of Blizzard's tracking dots on the minimap: the cursor is on the dot. A dot with no
+-- spawn point near it becomes a new node of your own (only when the tooltip text is new, so a
+-- tooltip that lingers while the mouse moves on adds nothing).
+local function OnMinimapTip(tt, lines, mayRecord)
   local map, px, py = ns.PlayerPos()
   if not map then return end
   local w, h = ns.MapSize(map)
@@ -283,17 +288,37 @@ local function OnMinimapTip(tt)
   end
   local x, y = px + e / w, py - n / h
   local changed = false
-  for _, line in ipairs(Lines(tt)) do
+  for _, line in ipairs(lines or Lines(tt)) do
     local def = ns.DefByName(line)
     if def then
-      if not ns.MarkSeen(map, x, y, def.key, 40) then
+      local p, was = ns.MarkSeen(map, x, y, def.key, 40)
+      if not p and mayRecord then
         ns.Record(map, x, y, def.key, def.kind, false)
-        ns.MarkSeen(map, x, y, def.key, 40)
+        p, was = ns.MarkSeen(map, x, y, def.key, 40)
       end
-      changed = true
+      if p and not was then changed = true end
     end
   end
   if changed then ns.Changed() end
+end
+
+-- the game changes the text of a shown tooltip when the mouse moves to another dot: look again
+local lastTip
+function ns.PollMinimapTip()
+  if not ns.db or not GameTooltip:IsShown() then
+    lastTip = nil
+    return
+  end
+  local okO, owner = pcall(function() return GameTooltip:GetOwner() end)
+  if not okO or owner ~= Minimap then
+    lastTip = nil
+    return
+  end
+  local lines = Lines(GameTooltip)
+  local key = table.concat(lines, "\n")
+  if key == lastTip then return end
+  lastTip = key
+  OnMinimapTip(GameTooltip, lines, true)
 end
 
 local tipBusy = false
@@ -303,7 +328,9 @@ local function OnTooltipShow(tt)
   owner = okO and owner or nil
   if type(owner) == "table" and owner.node then return end
   if owner ~= nil and owner == Minimap then
-    OnMinimapTip(tt)
+    local lines = Lines(tt)
+    lastTip = table.concat(lines, "\n")
+    OnMinimapTip(tt, lines, true)
     return
   end
   local okU, unit = pcall(function()
@@ -319,9 +346,10 @@ local function OnTooltipShow(tt)
   local map, px, py = ns.PlayerPos()
   local count = 0
   if map then
-    if ns.MarkSeen(map, px, py, def.key, 60) then ns.Changed() end
-    for _, p in ipairs(ns.Points(map)) do
-      if p.k == def.key then count = count + 1 end
+    local p, was = ns.MarkSeen(map, px, py, def.key, 60)
+    if p and not was then ns.Changed() end
+    for _, q in ipairs(ns.Points(map)) do
+      if q.k == def.key then count = count + 1 end
     end
   end
   if not ns.db.opt.worldTip then return end
@@ -334,9 +362,26 @@ local function OnTooltipShow(tt)
   tipBusy = false
 end
 
+-- soft target (clients with interact targeting): the node you walk up to names itself
+local function OnSoftTarget()
+  if not ns.db then return end
+  local ok, name = pcall(UnitName, "softinteract")
+  name = ok and ns.Str(name)
+  local def = name and ns.DefByName(name)
+  if not def then return end
+  local map, px, py = ns.PlayerPos()
+  if not map then return end
+  local p, was = ns.MarkSeen(map, px, py, def.key, 30)
+  if p and not was then ns.Changed() end
+end
+ns.OnSoftTarget = OnSoftTarget
+
 local hookedTip = false
 function ns.HookTooltip()
   if hookedTip then return end
   hookedTip = true
   GameTooltip:HookScript("OnShow", OnTooltipShow)
+  local soft = CreateFrame("Frame")
+  K.On(soft, "PLAYER_SOFT_INTERACT_CHANGED")
+  soft:SetScript("OnEvent", OnSoftTarget)
 end

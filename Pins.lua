@@ -1,6 +1,8 @@
 -- Aurelia Gathering: pins and route lines on the minimap and the world map. No libraries: map
 -- sizes come from C_Map and the minimap view radius from the zoom level (the HereBeDragons math).
--- The minimap only follows the points near you, so the cost stays tiny.
+-- On the minimap a spawn point is a small open frame, so the game's own yellow tracking dot stays
+-- visible inside it, and the pins let the mouse through: pointing at a yellow dot shows the
+-- game's tooltip, Aurelia reads it and the frame around that dot turns green.
 local ADDON, ns = ...
 local K = ns.K
 local abs, cos, sin, sqrt, floor, max = math.abs, math.cos, math.sin, math.sqrt, math.floor, math.max
@@ -9,6 +11,8 @@ local INDOOR = { [0] = 300, 240, 180, 120, 80, 50 }
 local OUTDOOR = { [0] = 466 + 2 / 3, 400, 333 + 1 / 3, 266 + 2 / 6, 200, 133 + 1 / 3 }
 local FALLBACK = { herb = "Interface\\Icons\\INV_Misc_Flower_02", ore = "Interface\\Icons\\INV_Ore_Copper_01" }
 local GREEN = { 0.3, 1, 0.35, 1 }
+local SPAWN = { 0.95, 0.85, 0.55 }
+local GRAYC = { 0.55, 0.55, 0.55 }
 local ROUTE = { 1, 0.8, 0.3, 0.9 }
 local icons = {}
 
@@ -99,7 +103,7 @@ local function PinUp(self, btn)
   end
 end
 
-local function NewPin(parent)
+local function NewPin(parent, mouse)
   local p = CreateFrame("Frame", nil, parent)
   p:SetSize(12, 12)
   p.ring = CreateFrame("Frame", nil, p)
@@ -109,19 +113,70 @@ local function NewPin(parent)
   p.ring:Hide()
   p.icon = p:CreateTexture(nil, "ARTWORK")
   p.icon:SetAllPoints(p)
-  p:EnableMouse(true)
-  p:SetScript("OnEnter", PinEnter)
-  p:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  p:SetScript("OnMouseUp", PinUp)
+  -- the open frame of the minimap: four edges, the middle stays empty
+  p.edges = {}
+  for i = 1, 4 do
+    local t = p:CreateTexture(nil, "OVERLAY")
+    t:SetColorTexture(1, 1, 1, 1)
+    t:Hide()
+    p.edges[i] = t
+  end
+  p.edges[1]:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
+  p.edges[1]:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
+  p.edges[2]:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
+  p.edges[2]:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
+  p.edges[3]:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
+  p.edges[3]:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
+  p.edges[4]:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
+  p.edges[4]:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
+  if mouse then
+    p:EnableMouse(true)
+    p:SetScript("OnEnter", PinEnter)
+    p:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    p:SetScript("OnMouseUp", PinUp)
+  else
+    p:EnableMouse(false)
+  end
   return p
 end
 
-local function Dress(p, n, map, size)
+local function Edges(p, c, a, th)
+  for i, t in ipairs(p.edges) do
+    if i <= 2 then t:SetHeight(th) else t:SetWidth(th) end
+    t:SetVertexColor(c[1], c[2], c[3], a)
+    t:Show()
+  end
+end
+
+local function NoEdges(p)
+  for _, t in ipairs(p.edges) do t:Hide() end
+end
+
+local function Dress(p, n, map, size, mini)
   p.node, p.map = n, map
-  p.icon:SetTexture(ns.NodeIcon(n))
   local def = ns.BYKEY[n.k]
   local col = def and ns.SkillGated() and ns.SkillColor(def.skill, ns.Rank(n.kind)) or nil
   local st = ns.State(n)
+  if mini and ns.db.opt.mmFrames then
+    -- the minimap: an open frame around the spot, green when the node is up there now
+    p.icon:Hide()
+    p.ring:Hide()
+    if st == "active" then
+      Edges(p, GREEN, 1, 2)
+      p:SetSize(14, 14)
+    elseif st == "gathered" then
+      Edges(p, GRAYC, 0.35, 1)
+      p:SetSize(8, 8)
+    else
+      local c = (col == "red" and ns.COLOR.red) or (col == "gray" and GRAYC) or SPAWN
+      Edges(p, c, 0.6, 1)
+      p:SetSize(9, 9)
+    end
+    return
+  end
+  NoEdges(p)
+  p.icon:Show()
+  p.icon:SetTexture(ns.NodeIcon(n))
   if st == "active" then
     p.icon:SetDesaturated(false)
     p.icon:SetVertexColor(0.55, 1, 0.55, 1)
@@ -165,7 +220,7 @@ function ns.RebuildCandidates()
         local dx, dy = (n.x - px) * w, (n.y - py) * h
         if dx * dx + dy * dy <= r2 then
           mmCand[#mmCand + 1] = n
-          if #mmCand >= 80 then break end
+          if #mmCand >= 120 then break end
         end
       end
     end
@@ -247,12 +302,12 @@ function ns.UpdateMinimap()
           used = used + 1
           local p = mmPins[used]
           if not p then
-            p = NewPin(Minimap)
+            p = NewPin(Minimap, false)
             p:SetFrameStrata("MEDIUM")
             p:SetFrameLevel(6)
             mmPins[used] = p
           end
-          Dress(p, n, map, 12)
+          Dress(p, n, map, 12, true)
           p:ClearAllPoints()
           p:SetPoint("CENTER", Minimap, "CENTER", ux * half, uy * half)
           p:Show()
@@ -268,6 +323,14 @@ function ns.MinimapPinsShown()
   local c = 0
   for _, p in ipairs(mmPins) do
     if p:IsShown() then c = c + 1 end
+  end
+  return c
+end
+
+function ns.MinimapPinsGreen()
+  local c = 0
+  for _, p in ipairs(mmPins) do
+    if p:IsShown() and p.node and ns.State(p.node) == "active" then c = c + 1 end
   end
   return c
 end
@@ -346,11 +409,11 @@ function ns.RefreshMap()
             used = used + 1
             local p = wmPins[used]
             if not p then
-              p = NewPin(canvas)
+              p = NewPin(canvas, true)
               p:SetFrameLevel(2200)
               wmPins[used] = p
             end
-            Dress(p, n, map, size)
+            Dress(p, n, map, size, false)
             p:ClearAllPoints()
             p:SetPoint("CENTER", canvas, "TOPLEFT", n.x * cw, -n.y * ch)
             p:Show()
@@ -413,14 +476,19 @@ end
 local sched
 function ns.BuildPins()
   if sched then return end
+  if ns.db.opt.mmFrames == nil then ns.db.opt.mmFrames = true end
   sched = CreateFrame("Frame", nil, UIParent)
-  local acc, accC = 0, 0
+  local acc, accC, accT = 0, 0, 0
   sched:SetScript("OnUpdate", function(_, el)
     el = tonumber(el) or 0
-    acc, accC = acc + el, accC + el
+    acc, accC, accT = acc + el, accC + el, accT + el
     if accC >= 1 then
       accC = 0
       ns.RebuildCandidates()
+    end
+    if accT >= 0.1 then
+      accT = 0
+      if ns.PollMinimapTip then ns.PollMinimapTip() end
     end
     if acc >= 0.05 then
       acc = 0
