@@ -33,7 +33,7 @@ local shown
 local arriveAt, arriveTarget
 local GONE_AFTER = 4 -- seconds on the spot with nothing to gather: the node is not there
 -- a red spawn point this close: the game picks a node by itself from about 16 yards, so when it
--- names nothing of that kind here for a while, the node is not up and the lines go to the next
+-- names nothing here for a while, the node is not up and the lines go to the next
 local EMPTY_NEAR = 11
 local EMPTY_AFTER = 3
 local emptyTarget, emptyAt
@@ -347,13 +347,20 @@ local function Update(force)
   local east, north = (target.x - px) * w, -(target.y - py) * h
   local dist = sqrt(east * east + north * north)
   if not targetUp and dist <= EMPTY_NEAR and not Casting() and SoftOn() then
-    if sdef and sdef.key == target.k then
-      emptyTarget = nil
+    if sdef then
+      emptyTarget = nil -- the game names a node here: not empty
     elseif emptyTarget ~= target then
       emptyTarget, emptyAt = target, time()
     elseif time() - emptyAt >= EMPTY_AFTER then
       ns.Diag(format("red spawn point of %s %d yd from you: the game names nothing there, not up",
         ns.NodeName(target.k), floor(dist + 0.5)))
+      -- every point on the spot: a built-in one, your own one beside it, and the other kinds that
+      -- spawn there (copper or tin): the game names nothing, so none of them is up
+      for _, q in ipairs(ns.Points(map)) do
+        if ns.State(q) ~= "active" and ns.Dist(map, q.x, q.y, target.x, target.y) <= 15 then
+          ns.MarkGone(q)
+        end
+      end
       ns.MarkGone(target)
       target, emptyTarget = nil, nil
       HideAll()
