@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.3
+
+- Red lines are back, as in the first versions: when nothing is green, the lines lead to the
+  nearest spawn point you can gather (red, "spawn point"). When the game shows the node is up
+  (its yellow dot under your mouse, its tooltip, or the icon above it as you come near), the
+  lines turn green. On for everyone once; the option "red to spawn points" turns it off.
+- At a red spawn point the game names nothing within 11 yards for 3 seconds: the node is not up.
+  It is grayed out and the lines go on to the next one by themselves.
+
 ## 0.12.2
 
 - The game picks a node by itself only from about 16 yards (its limit, whatever the range is set

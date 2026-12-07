@@ -188,7 +188,13 @@ W.ok(not bad, "no route with fewer than three ore points")
 -- guide lines at the feet: only to nodes that are up; the most valuable one green, the others gray
 give("GetPlayerFacing", function() return 0 end)
 db.opt.feet = true
+-- red lines are turned on once for everyone (0.12.3)
+db.redLines, db.opt.feetRed = nil, nil
+ns.UpdateFeet(true)
+W.eq(db.opt.feetRed, true, "the red lines are turned on once for everyone")
 db.opt.feetRed = false
+ns.UpdateFeet(true)
+W.eq(db.opt.feetRed, false, "and they stay off when turned off")
 pos[1], pos[2] = 0.5, 0.4
 local pb2 = ns.Nearest(1429, 0.5, 0.4, "peacebloom", 600)
 W.ok(pb2, "a peacebloom near")
@@ -208,6 +214,23 @@ if not W.retail then
   ns.UpdateFeet(true)
   ft, fup = ns.FeetTarget()
   W.ok(ft and not fup, "with the red option a spawn point is red")
+  -- at the red spawn point the game names nothing for a while: not up, the lines go on
+  local oldCV = _G.GetCVar
+  _G.GetCVar = function(k)
+    if k == "SoftTargetInteract" then return "3" end
+    if oldCV then return oldCV(k) end
+  end
+  local rp = ft
+  pos[1], pos[2] = rp.x, rp.y
+  ns.UpdateFeet(true)
+  W.eq(ns.FeetTarget(), rp, "standing at the red spawn point: still led there at first")
+  W.tick(4)
+  ns.UpdateFeet(true)
+  W.ok(ns.FeetTarget() ~= rp, "nothing named there for 3 s: the red point is passed over")
+  W.eq(ns.State(rp), "gathered", "and grayed out as not up")
+  ns.live[rp] = nil
+  _G.GetCVar = oldCV
+  pos[1], pos[2] = 0.2, 0.9
   db.opt.feetRed = false
 end
 pos[1], pos[2] = kb.x, kb.y
