@@ -148,6 +148,7 @@ end
 W.ok(found, "the world tooltip of a node gets the Aurelia line")
 local kb = ns.Nearest(1429, 0.55, 0.30, "kingsblood", 5)
 W.eq(ns.State(kb), "active", "a node you point at is up (green)")
+GameTooltip:Hide()
 
 -- minimap pins near 0.42/0.61
 pos[1], pos[2] = 0.42, 0.61
@@ -330,6 +331,7 @@ GameTooltip:ClearLines()
 GameTooltip:AddLine("Black Lotus")
 GameTooltip:Show()
 W.ok(#W.warnings > warnings, "a rare node raises a warning")
+GameTooltip:Hide()
 pos[1], pos[2] = 0.42, 0.61
 
 -- the window
@@ -486,6 +488,9 @@ end
 _G.C_NamePlate = { GetNamePlateForUnit = function() return nil end }
 local oldCursor = rawget(_G, "GetCursorPosition")
 rawset(_G, "GetCursorPosition", function() return 300, 600 end)
+local oldFoci, oldFocus = rawget(_G, "GetMouseFoci"), rawget(_G, "GetMouseFocus")
+rawset(_G, "GetMouseFoci", function() return {} end)
+rawset(_G, "GetMouseFocus", function() return nil end)
 soft = nil
 GameTooltip:Hide()
 GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
@@ -501,6 +506,8 @@ end
 W.ok(mouse, "and the report says the lines follow the mouse")
 GameTooltip:Hide()
 rawset(_G, "GetCursorPosition", oldCursor)
+rawset(_G, "GetMouseFoci", oldFoci)
+rawset(_G, "GetMouseFocus", oldFocus)
 _G.C_NamePlate = { GetNamePlateForUnit = function() return plate end }
 -- something that is no herb or vein: no lines, and /agwhy tells what the game picked
 soft = "Mailbox"
