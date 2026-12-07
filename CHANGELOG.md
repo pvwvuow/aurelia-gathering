@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.12.2
+
+- The game picks a node by itself only from about 16 yards (its limit, whatever the range is set
+  to). At that distance the guide lines were 17 pixels long: there, but not to be seen. They are
+  never shorter than 44 pixels now and thicker.
+- Herbs and veins the data does not know (a server's own, like Frilled Lichen): once you gathered
+  one, its name is a node. Its dot on the minimap, its tooltip and the interact target turn its
+  spot green and the lines lead there. Before, such a node never turned green.
+- Pointing at a node in the world from afar: its spawn point turns green when it is the only one
+  of that kind within 120 yards that is not gathered (or clearly the nearest). Before, only
+  within 45 yards.
+- A green node with no skill-up left is led to (it was left out when gray nodes are hidden).
+- /agwhy: every change of what the guide lines show is in the log, with the interact target and
+  whether its name plate was found, and world tooltips that are no node. 40 entries.
+
 ## 0.12.1
 
 - A mark above the node the game has picked near you: the item it gives in a square frame,

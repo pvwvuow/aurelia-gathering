@@ -35,7 +35,40 @@ function ns.Diag(text)
     return
   end
   diag[#diag + 1] = { at = time(), t = text, n = 1 }
-  if #diag > 20 then table.remove(diag, 1) end
+  if #diag > 40 then table.remove(diag, 1) end
+end
+
+-- herbs and veins the data does not know (a server's own): once you gathered one, its name is a
+-- node of that kind, so its dot, its tooltip and the interact target turn it green like any other
+local custom, miss, misses = {}, {}, 0
+local function CustomDef(name)
+  if not ns.Str(name) or not ns.db then return nil end
+  local key = "n:" .. K.Plain(name):lower()
+  local c = custom[key]
+  if c then return c end
+  if miss[key] then return nil end
+  for _, list in pairs(ns.db.nodes) do
+    for _, n in ipairs(list) do
+      if n.k == key and (n.n or 0) > 0 and (n.kind == "herb" or n.kind == "ore") then
+        c = { key = key, name = ns.db.names[key] or name, kind = n.kind, skill = 0, custom = true }
+        custom[key] = c
+        return c
+      end
+    end
+  end
+  if misses > 500 then
+    wipe(miss)
+    misses = 0
+  end
+  miss[key] = true
+  misses = misses + 1
+  return nil
+end
+local baseDefFor = ns.DefFor
+function ns.DefFor(name, items, kind)
+  local d = baseDefFor(name, items, kind)
+  if d then return d end
+  return CustomDef(name)
 end
 
 function ns.ResetSpawns()
@@ -158,6 +191,8 @@ end
 
 function ns.InvalidatePoints(map)
   if map then merged[map] = nil else wipe(merged) end
+  wipe(miss)
+  misses = 0
 end
 
 -- the point (built-in or own) that stands for one of your own nodes
@@ -451,29 +486,53 @@ local function OnTooltipShow(tt)
   if okI and item then return end
   local name = ns.TooltipNode()
   local def = ns.DefByName(name)
-  if not def then return end
+  local world = owner == nil or owner == UIParent or owner == _G.WorldFrame
+  if not def then
+    if world and name and #name <= 48 then
+      ns.Diag(format('world tooltip "%s": not a herb or vein I know', K.Plain(name)))
+    end
+    return
+  end
   local map, px, py = ns.PlayerPos()
   local count = 0
   if map then
-    -- the node under the mouse can be anywhere in sight: only when one point of that kind is
-    -- near you is it surely that one
-    local near, only = 0, nil
+    -- the node under the mouse can be anywhere in sight. It is surely the one spawn point of
+    -- that kind near you; else the only one within 120 yd that is not gathered, or the nearest
+    -- of them when it is clearly nearer than the next. Otherwise nobody can tell which.
+    local near, only, cands = 0, nil, {}
     for _, q in ipairs(ns.Points(map)) do
       if q.k == def.key then
         count = count + 1
-        if ns.Dist(map, px, py, q.x, q.y) <= 45 then
+        local d = ns.Dist(map, px, py, q.x, q.y)
+        if d <= 45 then
           near = near + 1
           only = q
         end
+        if d <= 120 and ns.State(q) ~= "gathered" then cands[#cands + 1] = { q = q, d = d } end
       end
     end
-    -- (the tooltip of the world itself, not the one of another addon's pin)
-    if near == 1 and (owner == nil or owner == UIParent or owner == _G.WorldFrame) then
-      local p, was = ns.MarkPoint(only, false, "tip")
-      if p and not was then ns.Changed() end
+    table.sort(cands, function(a, b) return a.d < b.d end)
+    local pick
+    if near == 1 then
+      pick = only
+    elseif #cands == 1 or (#cands > 1 and cands[1].d <= 0.6 * cands[2].d) then
+      pick = cands[1].q
     end
-    ns.Diag(format('world tooltip "%s": %d spawn point(s) of it within 45 yd%s', def.name, near,
-      near == 1 and ", green" or ", none turned green"))
+    -- (the tooltip of the world itself, not the one of another addon's pin)
+    if world then
+      local told
+      if pick then
+        local p, was, locked = ns.MarkPoint(pick, false, "tip")
+        if p and not was then ns.Changed() end
+        told = locked and "the spot you just gathered, ignored"
+          or format("its spawn point %d yd from you is green", math.floor(ns.Dist(map, px, py, pick.x, pick.y) + 0.5))
+      elseif #cands == 0 then
+        told = "no spawn point of it within 120 yd"
+      else
+        told = format("%d spawn points of it near, cannot tell which (its yellow dot on the minimap tells)", #cands)
+      end
+      ns.Diag(format('world tooltip "%s": %s', def.name, told))
+    end
   end
   if not ns.db.opt.worldTip then return end
   local line, c = ns.SkillLine(def.key, def.kind)
