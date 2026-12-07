@@ -116,7 +116,7 @@ local function BuildHUD()
   end
   hud.track = K.Button(hud, "Track: -", 128, 20, function() ns.ToggleTracking() end)
   hud.track:SetPoint("BOTTOMLEFT", hud, "BOTTOMLEFT", 8, 8)
-  K.Tip(hud.track, "Find Herbs / Find Minerals", "Click to switch the minimap tracking. You can also put /click AureliaGatherTrack... no: use this button or the tracking menu of the minimap.")
+  K.Tip(hud.track, "Find Herbs / Find Minerals", "Click to switch the minimap tracking between herbs and ore. Not in combat. If your game client refuses, the tracking menu of the minimap still works. /agather track does the same.")
   hud.open = K.Button(hud, "Window", 58, 20, function() ns.ToggleWindow() end)
   hud.open:SetPoint("LEFT", hud.track, "RIGHT", 4, 0)
   hud.new = K.Button(hud, "New", 40, 20, function()
@@ -318,9 +318,10 @@ local function BuildGuide(p)
   list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -114)
   list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
   page[2] = function()
-    local g, dmc = C.gold, C.dim
-    bh.label:SetTextColor((guideKind == "herb" and g or dmc)[1], (guideKind == "herb" and g or dmc)[2], (guideKind == "herb" and g or dmc)[3], 1)
-    bm.label:SetTextColor((guideKind == "ore" and g or dmc)[1], (guideKind == "ore" and g or dmc)[2], (guideKind == "ore" and g or dmc)[3], 1)
+    local herbC = (guideKind == "herb") and C.gold or C.dim
+    local oreC = (guideKind == "ore") and C.gold or C.dim
+    bh.label:SetTextColor(herbC[1], herbC[2], herbC[3], 1)
+    bm.label:SetTextColor(oreC[1], oreC[2], oreC[3], 1)
     local h, t = ns.Advice(guideKind)
     head:SetText(h)
     adv:SetText(t or "")
