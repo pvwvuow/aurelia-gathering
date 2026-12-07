@@ -7,7 +7,7 @@
   (its yellow dot under your mouse, its tooltip, or the icon above it as you come near), the
   lines turn green. On for everyone once; the option "red to spawn points" turns it off.
 - At a red spawn point the game names nothing within 11 yards for 3 seconds: the node is not up.
-  It is grayed out and the lines go on to the next one by themselves.
+  The spot is grayed out (every kind that spawns there) and the lines go on to the next one.
 
 ## 0.12.2
 

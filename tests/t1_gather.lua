@@ -220,15 +220,18 @@ if not W.retail then
     if k == "SoftTargetInteract" then return "3" end
     if oldCV then return oldCV(k) end
   end
-  local rp = ft
-  pos[1], pos[2] = rp.x, rp.y
+  pos[1], pos[2] = ft.x, ft.y
   ns.UpdateFeet(true)
-  W.eq(ns.FeetTarget(), rp, "standing at the red spawn point: still led there at first")
+  local rp, rup = ns.FeetTarget()
+  W.ok(rp and not rup and ns.Dist(1429, ft.x, ft.y, rp.x, rp.y) < 3, "standing at the red spawn point: still led there at first")
   W.tick(4)
   ns.UpdateFeet(true)
-  W.ok(ns.FeetTarget() ~= rp, "nothing named there for 3 s: the red point is passed over")
+  local nx = ns.FeetTarget()
+  W.ok(not nx or ns.Dist(1429, nx.x, nx.y, ft.x, ft.y) > 15, "nothing named there for 3 s: the red spot is passed over")
   W.eq(ns.State(rp), "gathered", "and grayed out as not up")
-  ns.live[rp] = nil
+  for _, q in ipairs(ns.Points(1429)) do
+    if ns.Dist(1429, q.x, q.y, ft.x, ft.y) <= 15 and ns.State(q) == "gathered" then ns.live[q] = nil end
+  end
   _G.GetCVar = oldCV
   pos[1], pos[2] = 0.2, 0.9
   db.opt.feetRed = false
