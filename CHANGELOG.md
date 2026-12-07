@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.1
+
+- Minimap: spawn points are small open frames, so the game's yellow tracking dot stays visible inside,
+  and they no longer catch the mouse: pointing at a yellow dot shows the game's tooltip, Aurelia reads
+  it and the frame turns green. Moving to the next dot while the tooltip stays is read too.
+- Guide lines lead only to nodes the game has shown you up (no more guessing). With several up, the
+  most valuable one gets the green lines, the others a thin faint gray line each.
+- Soft target: walking up to a node (clients with interact targeting) marks it up as well.
+- Options: minimap frames or icons; guide lines also to spawn points (red).
+
 ## 0.11.0
 
 - Guide lines at your feet: two lines lead to the nearest herb or ore. Green with the item when the

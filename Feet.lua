@@ -1,7 +1,9 @@
 -- Aurelia Gathering: two guide lines at the feet of your character that lead to the nearest herb
 -- or ore that the game has shown you up (its yellow dot on the minimap, the node itself), with
--- the item it gives next to the lines. Red (option): also spawn points not seen up. The lines get
--- shorter and thinner as you come closer, and a glow marks the spot when you stand on it.
+-- the item it gives next to the lines. When several are up, the most valuable one (auction or
+-- vendor price, then the skill it needs) gets the green lines and each other one a thin faint
+-- gray line. Red (option): also spawn points not seen up. The lines get shorter and thinner as
+-- you come closer, and a glow marks the spot when you stand on it.
 -- Addons cannot draw in the 3D world: the lines sit where your character stands on the screen
 -- (/agather feet <offset> moves them) and point the way relative to where your character faces.
 local ADDON, ns = ...
@@ -9,13 +11,17 @@ local K = ns.K
 local sin, rad, sqrt, min, max, floor = math.sin, math.rad, math.sqrt, math.min, math.max, math.floor
 local cosf = math.cos
 
-local UP_RANGE = 400 -- a node that is up wins over a nearer spawn point up to this distance
+local MAX_RANGE = 600 -- yards: nodes seen up farther away than this are not led to
+local OTHERS = 4 -- thin gray lines to the other nodes that are up
 local ARRIVE = 3 -- yards: you stand on the node
 local NEAR = 15 -- yards: the glow starts to show at the tip
 local GREEN = { 0.3, 1, 0.35 }
 local RED = { 1, 0.27, 0.22 }
+local GRAY = { 0.75, 0.75, 0.75 }
 
 local f, lineL, lineR, icon, label, glow, tipGlow
+local sec, others = {}, {}
+local values = {}
 local target, targetUp, targetMap, lastPick, acc = nil, false, nil, -1, 0
 local shown
 
@@ -31,6 +37,7 @@ local function HideAll()
   label:Hide()
   glow:Hide()
   tipGlow:Hide()
+  for _, t in ipairs(sec) do t:Hide() end
   shown = nil
 end
 
@@ -53,32 +60,73 @@ local function Busy()
   return ok and v and true or false
 end
 
--- the nearest node that is up (green); with the red option also the nearest spawn point
+-- how much a node is worth: the price of its item (TSM, Auctionator or vendor), then its skill
+local function Value(p)
+  local def = ns.BYKEY[p.k]
+  if not def then return 0 end
+  local now = GetTime()
+  local v = values[p.k]
+  if not v or now - v.t > 60 then
+    local ok, price = pcall(ns.Price, def.item)
+    v = { t = now, v = ((ok and type(price) == "number") and price or 0) * 1000 + def.skill }
+    values[p.k] = v
+  end
+  return v.v
+end
+ns.NodeValue = Value
+
+-- the most valuable node that is up nearby (green) and the other ones (gray); with the red option
+-- the nearest spawn point when nothing is up
 local function Pick(map, px, py)
-  local up, dUp, any, dAny
+  wipe(others)
+  local ups, any, dAny = {}, nil, nil
   for _, p in ipairs(ns.Points(map)) do
     if ns.Visible(p) and ns.RouteUsable(p, false) then
       local st = ns.State(p)
       if st ~= "gathered" then
         local d = ns.Dist(map, px, py, p.x, p.y)
         if st == "active" then
-          if not dUp or d < dUp then up, dUp = p, d end
+          if d <= MAX_RANGE then ups[#ups + 1] = { p = p, d = d, v = Value(p) } end
         elseif not dAny or d < dAny then
           any, dAny = p, d
         end
       end
     end
   end
-  if not ns.db.opt.feetRed then
-    -- only nodes the game has shown you up (the yellow dot, the node itself): never a guess
-    return up, up ~= nil
+  if #ups > 0 then
+    table.sort(ups, function(a, b)
+      if a.v ~= b.v then return a.v > b.v end
+      return a.d < b.d
+    end)
+    for i = 2, min(#ups, OTHERS + 1) do others[#others + 1] = ups[i].p end
+    return ups[1].p, true
   end
-  if up and (dUp <= UP_RANGE or not any) then return up, true end
-  return any, false
+  if ns.db.opt.feetRed and any then return any, false end
+  return nil, false
 end
 
 function ns.FeetTarget() return target, targetUp end
 function ns.FeetShown() return shown end
+function ns.FeetOthers() return #others end
+
+local function Others(map, px, py, w, h, face)
+  local used = 0
+  for _, p in ipairs(others) do
+    used = used + 1
+    local t = sec[used]
+    if not t then
+      t = f:CreateTexture(nil, "BORDER")
+      t:SetColorTexture(1, 1, 1, 1)
+      sec[used] = t
+    end
+    local east, north = (p.x - px) * w, -(p.y - py) * h
+    local dist = sqrt(east * east + north * north)
+    local rel = rad(K.Angle(north, east) - 90) - face
+    local L = min(130, max(14, dist * 0.9))
+    Line(t, 0, 0, -sin(rel) * L, cosf(rel) * L, 1, GRAY, 0.35)
+  end
+  for i = used + 1, #sec do sec[i]:Hide() end
+end
 
 function ns.UpdateFeet(force)
   if not f then return end
@@ -103,6 +151,7 @@ function ns.UpdateFeet(force)
     HideAll()
     return
   end
+  Others(map, px, py, w, h, face)
   local c = targetUp and GREEN or RED
   local east, north = (target.x - px) * w, -(target.y - py) * h
   local dist = sqrt(east * east + north * north)

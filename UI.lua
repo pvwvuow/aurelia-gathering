@@ -419,7 +419,8 @@ local function BuildRoutePage(p)
     { "arrow", "Arrow to the next stop" },
     { "routeMini", "Route on the minimap" },
     { "routeMap", "Route on the world map" },
-    { "feet", "Guide lines at your feet to the nearest herb or ore" },
+    { "feet", "Guide lines at your feet to the nodes that are up" },
+    { "feetRed", "Guide lines also to spawn points not seen up (red)" },
   }
   for i, o in ipairs(list) do
     local key = o[1]
@@ -430,12 +431,12 @@ local function BuildRoutePage(p)
     cb:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -94 - (i - 1) * 24)
     checks[#checks + 1] = cb
   end
-  local note = Wrap(p, 11, C.dim, -220, 110)
+  local note = Wrap(p, 11, C.dim, -244, 110)
   note:SetText("The route is a closed loop through the spawn points of this zone, grouped into stops of 35 yards. "
-    .. "Green pins are nodes you saw up a moment ago (point at the yellow dots of Find Herbs / Find Minerals on the "
-    .. "minimap, or at the node itself), gray pins were just gathered. The game does not tell addons where the dots are, "
-    .. "so a point is only green once you have seen it.\n\nGuide lines: green with the item when the nearest node is up, "
-    .. "red when only its spawn point is known. They get shorter as you come closer and the spot glows when you stand "
+    .. "On the minimap every spawn point is a small open frame: when the game's yellow dot is inside, the node is there. "
+    .. "Point at the yellow dot and the frame turns green (the game does not tell addons where its dots are, its tooltip "
+    .. "does). Gray frames were just gathered.\n\nGuide lines: green with the item to the most valuable node that is up, "
+    .. "a thin gray line to each other one. They get shorter as you come closer and the spot glows when you stand "
     .. "on it. /agather feet <offset> moves them up or down (default -40), /agather lines turns them off.")
   page[3] = function()
     info:SetText(ns.RouteInfo())
@@ -480,8 +481,9 @@ end
 local OPTIONS = {
   { "builtin", "Built-in spawn points (Classic, TBC, Wrath)" },
   { "mmPins", "Nodes on the minimap" },
+  { "mmFrames", "Minimap: small open frames (the yellow dot shows inside), not icons" },
   { "mapPins", "Nodes on the world map" },
-  { "feet", "Guide lines at your feet (green: node is up, red: spawn point)" },
+  { "feet", "Guide lines at your feet to the nodes that are up" },
   { "worldTip", "Skill line on herb and ore tooltips in the world" },
   { "alerts", "Warning and sound when a rare node is up (Black Lotus ...)" },
   { "herb", "Show herbs" },
@@ -518,7 +520,7 @@ local function BuildOptions(p)
   end)
   unhide:SetPoint("LEFT", wipeAll, "RIGHT", 8, 0)
   local note = K.Text(p, 11, C.dim)
-  note:SetPoint("BOTTOMLEFT", wipeAll, "TOPLEFT", 0, 10)
+  note:SetPoint("BOTTOMLEFT", wipeAll, "TOPLEFT", 0, 6)
   note:SetText("Prices: TSM or Auctionator when installed, otherwise the vendor price. Spawn data: CMaNGOS (GPL-3.0).")
   page[5] = function()
     for _, cb in ipairs(checks) do cb.Refresh() end
@@ -589,7 +591,7 @@ function ns.BuildUI()
   BuildHUD()
   BuildArrow()
   if ns.BuildFeet then ns.BuildFeet() end
-  win = K.Window("AureliaGatherWindow", "Aurelia  |cff9a968fGathering|r", 660, 500, ns.db.winPos)
+  win = K.Window("AureliaGatherWindow", "Aurelia  |cff9a968fGathering|r", 660, 520, ns.db.winPos)
   BuildSession(NewPage(1))
   BuildGuide(NewPage(2))
   BuildRoutePage(NewPage(3))
