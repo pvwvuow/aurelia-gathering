@@ -21,7 +21,9 @@ local GREEN = { 0.3, 1, 0.35 }
 local RED = { 1, 0.27, 0.22 }
 local GRAY = { 0.75, 0.75, 0.75 }
 
-local f, lineL, lineR, icon, label, glow, tipGlow
+local f, lineL, lineR, icon, label, glow, tipGlow, mark, markBack, aimLine
+local aimMode, aimNote
+local SKILL = { herb = "Herbalism", ore = "Mining" }
 local sec, others = {}, {}
 local values = {}
 local target, targetUp, targetMap, lastPick, acc = nil, false, nil, -1, 0
@@ -42,6 +44,9 @@ local function HideAll()
   label:Hide()
   glow:Hide()
   tipGlow:Hide()
+  mark:Hide()
+  markBack:Hide()
+  aimLine:Hide()
   for _, t in ipairs(sec) do t:Hide() end
   shown = nil
 end
@@ -126,15 +131,16 @@ local function PlatePos(plate)
 end
 
 local function SoftAim()
-  local un = _G.UnitName
-  if not f or not un then return nil end
-  local ok, name = pcall(un, "softinteract")
-  local def = ok and ns.DefByName(name) or nil
+  if not f then return nil end
+  local def, name, what = ns.SoftNode()
+  if not name and not what then return nil end
+  local plate = ns.SoftPlate()
+  if not def and plate then
+    local pn = ns.PlateName(plate)
+    def = pn and ns.DefByName(pn) or nil
+  end
   if not def then return nil end
-  local NP = _G.C_NamePlate
-  if not (NP and NP.GetNamePlateForUnit) then return def end
-  local okP, plate = pcall(NP.GetNamePlateForUnit, "softinteract")
-  if not okP or type(plate) ~= "table" then return def end
+  if not plate then return def end
   local okC, x, y, s = pcall(PlatePos, plate)
   if not okC or type(x) ~= "number" or type(y) ~= "number" or type(s) ~= "number" then return def end
   if K.Secret(x) or K.Secret(y) or K.Secret(s) then return def end
@@ -149,27 +155,35 @@ local function SoftAim()
   return def, x * s / us - fx, y * s / us - fy
 end
 
--- lead to the picked node on the screen? Not to a kind you hide or cannot gather yet, not to the
--- node you just gathered (it lingers), and not when a more valuable node is up
-local function AimWanted(def)
-  aimNode.k, aimNode.kind = def.key, def.kind
-  if not ns.Visible(aimNode) then return false end
+-- how the picked node is led to on the screen: "green"; "gray" with the reason (you cannot
+-- gather it yet, or a more valuable node is up); or not at all, with the reason (a kind you
+-- hide, or the node you just gathered: it lingers)
+local function AimMode(def)
+  local o = ns.db.opt
+  if (def.kind == "herb" and not o.herb) or (def.kind == "ore" and not o.ore) or (o.hide and o.hide[def.key]) then
+    return nil, "a kind you hide"
+  end
+  if ns.gatherKey == def.key and time() - (ns.gatherAt or 0) < 6 then return nil, "you just gathered it" end
   if ns.SkillGated() then
     local rank = ns.Rank(def.kind)
-    if rank and rank < def.skill then return false end
+    if rank and rank < def.skill then
+      return "gray", format("needs %s %d, you have %d", SKILL[def.kind] or "skill", def.skill, rank)
+    end
   end
-  if ns.gatherKey == def.key and time() - (ns.gatherAt or 0) < 6 then return false end
-  if not target then return true end
-  return Value(aimNode) >= Value(target)
+  aimNode.k, aimNode.kind = def.key, def.kind
+  if target and targetUp and Value(aimNode) < Value(target) then return "gray", "a more valuable node is up" end
+  return "green"
 end
 
 function ns.FeetTarget() return target, targetUp end
 function ns.FeetShown() return shown end
 function ns.FeetOthers() return #others end
+function ns.FeetAim() return aimMode, aimNote end
 
-local function Others(map, px, py, w, h, face)
+local function Others(map, px, py, w, h, face, also)
   local used = 0
-  for _, p in ipairs(others) do
+  for i = (also and 0 or 1), #others do
+    local p = i == 0 and also or others[i]
     used = used + 1
     local t = sec[used]
     if not t then
@@ -186,27 +200,51 @@ local function Others(map, px, py, w, h, face)
   for i = used + 1, #sec do sec[i]:Hide() end
 end
 
+-- the mark above the picked node: the item it gives in a square frame, so it is seen from afar
+local function DrawMark(def, ax, ay, now, gray)
+  aimNode.k, aimNode.kind = def.key, def.kind
+  local c = gray and GRAY or GREEN
+  local bob = 3 * sin(now * 4)
+  markBack:ClearAllPoints()
+  markBack:SetPoint("CENTER", f, "CENTER", ax, ay + 34 + bob)
+  markBack:SetVertexColor(c[1], c[2], c[3], gray and 0.6 or 1)
+  markBack:Show()
+  mark:ClearAllPoints()
+  mark:SetPoint("CENTER", f, "CENTER", ax, ay + 34 + bob)
+  mark:SetTexture(ns.NodeIcon(aimNode))
+  mark:SetDesaturated(gray and true or false)
+  mark:Show()
+end
+
 -- the lines from the feet to the node on the screen, a pulse on it, its name under the feet
-local function DrawAim(def, ax, ay, now)
+local function DrawAim(def, ax, ay, now, mode, note)
   glow:Hide()
   icon:Hide()
+  aimLine:Hide()
   arriveTarget = nil
+  local gray = mode ~= "green"
+  local c = gray and GRAY or GREEN
   local tx, ty = ax, ay - 10
   local len = sqrt(tx * tx + ty * ty)
   local spread = min(16, max(4, len / 12))
   local pulse = 0.5 + 0.5 * sin(now * 6)
-  Line(lineL, -spread, 0, tx, ty, 2, GREEN, 0.9)
-  Line(lineR, spread, 0, tx, ty, 2, GREEN, 0.9)
-  local s = 24 + 10 * pulse
-  tipGlow:SetSize(s, s)
-  tipGlow:SetVertexColor(GREEN[1], GREEN[2], GREEN[3], 0.45 + 0.45 * pulse)
-  tipGlow:ClearAllPoints()
-  tipGlow:SetPoint("CENTER", f, "CENTER", tx, ty)
-  tipGlow:Show()
+  Line(lineL, -spread, 0, tx, ty, gray and 1 or 2, c, gray and 0.5 or 0.9)
+  Line(lineR, spread, 0, tx, ty, gray and 1 or 2, c, gray and 0.5 or 0.9)
+  if gray then
+    tipGlow:Hide()
+  else
+    local s = 24 + 10 * pulse
+    tipGlow:SetSize(s, s)
+    tipGlow:SetVertexColor(GREEN[1], GREEN[2], GREEN[3], 0.45 + 0.45 * pulse)
+    tipGlow:ClearAllPoints()
+    tipGlow:SetPoint("CENTER", f, "CENTER", tx, ty)
+    tipGlow:Show()
+  end
+  DrawMark(def, ax, ay, now, gray)
   label:ClearAllPoints()
   label:SetPoint("CENTER", f, "CENTER", 0, -18)
-  label:SetText(ns.NodeName(def.key))
-  label:SetTextColor(GREEN[1], GREEN[2], GREEN[3], 1)
+  label:SetText(ns.NodeName(def.key) .. (note and (": " .. note) or ""))
+  label:SetTextColor(c[1], c[2], c[3], 1)
   label:Show()
   shown = "aim"
 end
@@ -232,17 +270,44 @@ function ns.UpdateFeet(force)
   end
   local w, h = ns.MapSize(map)
   local sdef, ax, ay = SoftAim()
-  if sdef and ax and AimWanted(sdef) then
-    if target and w then
-      Others(map, px, py, w, h, face)
-    else
-      for _, t in ipairs(sec) do t:Hide() end
+  aimMode, aimNote = nil, nil
+  if sdef then aimMode, aimNote = AimMode(sdef) end
+  local up = target and targetUp and w
+  local beside = false
+  if sdef and ax and aimMode then
+    if aimMode == "green" or not up then
+      -- the picked node gets the lines; a node that is up elsewhere a thin gray one
+      if up then
+        Others(map, px, py, w, h, face, target)
+      else
+        for _, t in ipairs(sec) do t:Hide() end
+      end
+      DrawAim(sdef, ax, ay, now, aimMode, aimNote)
+      return
     end
-    DrawAim(sdef, ax, ay, now)
-    return
+    beside = true
+  end
+  if beside then
+    -- a better node is up: it keeps the lines, the picked one gets its mark and a thin gray line
+    DrawMark(sdef, ax, ay, now, true)
+    Line(aimLine, 0, 0, ax, ay - 10, 1, GRAY, 0.45)
+  else
+    mark:Hide()
+    markBack:Hide()
+    aimLine:Hide()
   end
   if not target or not w then
     HideAll()
+    if sdef and aimMode == "green" then
+      -- the game has picked a node but it is not on the screen (behind you) and no spawn point
+      -- of it is known near by: all there is to say is that it is close
+      label:ClearAllPoints()
+      label:SetPoint("CENTER", f, "CENTER", 0, -18)
+      label:SetText(ns.NodeName(sdef.key) .. ": close by, turn around")
+      label:SetTextColor(GREEN[1], GREEN[2], GREEN[3], 1)
+      label:Show()
+      shown = "near"
+    end
     return
   end
   Others(map, px, py, w, h, face)
@@ -358,14 +423,34 @@ function ns.FeetWhy()
     out[#out + 1] = format("points on this map: %d, green now: %d", #pts, up)
     for i = 1, min(#list, 8) do out[#out + 1] = list[i].t end
     if up == 0 then
-      out[#out + 1] = "nothing is green: point at a yellow dot on the minimap (Find Herbs / Find Minerals on)"
+      out[#out + 1] = "nothing is green: a node turns green when you point at its yellow dot on the minimap,"
+      out[#out + 1] = "  or when the game picks it as you come near (interact target, the icon above the node)"
     end
   end
-  local sdef, sx = SoftAim()
-  out[#out + 1] = "soft target: " .. (sdef and (ns.NodeName(sdef.key) .. (sx and ", its place on the screen is known" or ", no name plate"))
-    or "no herb or vein")
+  out[#out + 1] = format("skills: Herbalism %s, Mining %s", tostring(ns.Rank("herb") or "none"), tostring(ns.Rank("ore") or "none"))
+  local _, sname, what = ns.SoftNode()
+  if not sname and not what then
+    out[#out + 1] = "interact target: none right now"
+  else
+    local plate = ns.SoftPlate()
+    local sdef, sx = SoftAim()
+    out[#out + 1] = format('interact target: "%s" (%s): %s; name plate: %s', sname or "no name", what or "?",
+      sdef and ns.NodeName(sdef.key) or "NOT a herb or vein I know",
+      plate and (sx and "found" or "found, its place is not readable") or "none")
+    if sdef then
+      local mode, note = AimMode(sdef)
+      out[#out + 1] = "  led to on the screen: " .. (mode or "no") .. (note and (", " .. note) or "")
+    end
+  end
+  out[#out + 1] = "interact settings: " .. ns.SoftCVars()
   out[#out + 1] = "target: " .. (target and (ns.NodeName(target.k) .. (targetUp and " (green)" or " (red)")) or "none")
     .. ",  shown: " .. tostring(shown or "nothing")
+  out[#out + 1] = "the last things the game told me (newest last):"
+  local nowT = time()
+  for _, d in ipairs(ns.diag) do
+    out[#out + 1] = format("  %d s ago%s: %s", nowT - d.at, d.n > 1 and (" (x" .. d.n .. ")") or "", d.t)
+  end
+  if #ns.diag == 0 then out[#out + 1] = "  nothing yet" end
   K.CopyBox("Aurelia Gathering: guide lines", table.concat(out, "\n"))
   return out
 end
@@ -398,6 +483,13 @@ function ns.BuildFeet()
   SetBlend(tipGlow)
   icon = f:CreateTexture(nil, "OVERLAY")
   icon:SetSize(24, 24)
+  aimLine = f:CreateTexture(nil, "BORDER")
+  aimLine:SetColorTexture(1, 1, 1, 1)
+  markBack = f:CreateTexture(nil, "ARTWORK")
+  markBack:SetColorTexture(1, 1, 1, 1)
+  markBack:SetSize(38, 38)
+  mark = f:CreateTexture(nil, "OVERLAY")
+  mark:SetSize(34, 34)
   label = K.Text(f, 12, K.C.text, "CENTER")
   HideAll()
   SLASH_AURELIAGATHERWHY1 = "/agwhy"

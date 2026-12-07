@@ -366,13 +366,50 @@ pos[1], pos[2] = 0.9, 0.1
 soft = "Silverleaf"
 ns.UpdateFeet(true)
 W.eq(ns.FeetShown(), "aim", "the node the game has picked is led to on the screen")
+W.eq(ns.FeetAim(), "green", "with the green lines when you can gather it")
 W.ok(#ns.FeetWhy() >= 6, "the report with a soft target")
 AureliaGatherCopyBox:Hide()
+-- the name plate is found in the list of name plates when the game does not hand it out directly
+rawset(plate, "namePlateUnitToken", "nameplate1")
+local oldIsUnit = _G.UnitIsUnit
+_G.UnitIsUnit = function(a, b) return a == "nameplate1" and b == "softinteract" end
+_G.C_NamePlate = { GetNamePlateForUnit = function() return nil end, GetNamePlates = function() return { plate } end }
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), "aim", "the name plate is found in the list of name plates too")
+if not W.retail then
+  -- a node you cannot gather yet is shown too, thin and gray, with the reason
+  soft = "Black Lotus"
+  ns.UpdateFeet(true)
+  W.eq(ns.FeetShown(), "aim", "a node you cannot gather yet is still shown")
+  local mode, note = ns.FeetAim()
+  W.eq(mode, "gray", "with thin gray lines")
+  W.ok(note and note:find("needs Herbalism 300", 1, true), "and the skill it needs")
+end
+-- something that is no herb or vein: no lines, and /agwhy tells what the game picked
+soft = "Mailbox"
+ns.OnSoftTarget()
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), nil, "something that is no node is not led to")
+local told = false
+for _, d in ipairs(ns.diag) do
+  if d.t:find("Mailbox", 1, true) then told = true end
+end
+W.ok(told, "and the report tells what the game picked")
+local rep = table.concat(ns.FeetWhy(), "\n")
+AureliaGatherCopyBox:Hide()
+W.ok(rep:find("NOT a herb or vein", 1, true) and rep:find("Mailbox", 1, true), "the report names the interact target")
+-- a picked node with no name plate (behind you) and no spawn point of it near: it is named
+_G.C_NamePlate = { GetNamePlateForUnit = function() return nil end }
+soft = "Silverleaf"
+ns.OnSoftTarget()
+ns.UpdateFeet(true)
+W.eq(ns.FeetShown(), "near", "a picked node that is not on the screen is named")
 soft = nil
 ns.UpdateFeet(true)
 W.eq(ns.FeetShown(), nil, "no soft target and nothing up: no lines")
 _G.C_NamePlate = oldPlates
 _G.UnitName = oldUnitName
+_G.UnitIsUnit = oldIsUnit
 ns.DeleteMap(1429)
 
 C_Map.GetPlayerMapPosition, C_Map.GetWorldPosFromMapPos = oldPos, oldWorld
