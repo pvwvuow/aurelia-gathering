@@ -9,7 +9,7 @@ local cos, sin, abs = math.cos, math.sin, math.abs
 
 ns.SPAWNS = ns.SPAWNS or {}
 ns.RARE = { blacklotus = true, frostlotus = true, goldenlotus = true, manathistle = true, khoriumvein = true, titaniumvein = true }
-local SEEN_FOR = 600
+local SEEN_FOR = 420 -- seconds a node seen up stays green (someone else may take it)
 local GATHERED_FOR = 900
 
 local bounds, conts, builtin, merged = {}, {}, {}, {}
@@ -175,24 +175,37 @@ local function Alert(p)
 end
 
 -- returns the point and whether it was green already
-function ns.MarkSeen(map, x, y, key, maxY)
+function ns.MarkSeen(map, x, y, key, maxY, quiet)
   local p = ns.Nearest(map, x, y, key, maxY or 30)
   if not p then return nil end
   local was = ns.State(p) == "active"
   local s = live[p] or {}
   s.seen = time()
   live[p] = s
-  if ns.RARE[p.k] and ns.db.opt.alerts then Alert(p) end
+  if not quiet and ns.RARE[p.k] and ns.db.opt.alerts then Alert(p) end
   return p, was
 end
 
+-- the node you gathered: every point of that kind around you is gray now (the built-in point and
+-- your own node of the same spot), so no green ghost stays behind
 function ns.MarkGathered(map, x, y, key)
-  local p = ns.Nearest(map, x, y, key, 25)
-  if not p then return nil end
+  local now, any = time(), nil
+  for _, p in ipairs(ns.Points(map)) do
+    if p.k == key and ns.Dist(map, x, y, p.x, p.y) <= 15 then
+      local s = live[p] or {}
+      s.gathered = now
+      live[p] = s
+      any = any or p
+    end
+  end
+  return any
+end
+
+-- the node is not there (you stood on it and nothing was up): gray like a gathered one
+function ns.MarkGone(p)
   local s = live[p] or {}
   s.gathered = time()
   live[p] = s
-  return p
 end
 
 -- best zones for skill-ups (built-in data, the continent you are on) ------------------------------
@@ -287,14 +300,17 @@ local function OnMinimapTip(tt, lines, mayRecord)
     e, n = e * c - n * sn, e * sn + n * c
   end
   local x, y = px + e / w, py - n / h
+  -- the cursor is a few pixels off the dot at most: that is the tolerance, not more, so the
+  -- frame that turns green is the one around that dot and not a neighbour
+  local tol = math.max(12, 3 * radius / half)
   local changed = false
   for _, line in ipairs(lines or Lines(tt)) do
     local def = ns.DefByName(line)
     if def then
-      local p, was = ns.MarkSeen(map, x, y, def.key, 40)
+      local p, was = ns.MarkSeen(map, x, y, def.key, tol)
       if not p and mayRecord then
         ns.Record(map, x, y, def.key, def.kind, false)
-        p, was = ns.MarkSeen(map, x, y, def.key, 40)
+        p, was = ns.MarkSeen(map, x, y, def.key, tol)
       end
       if p and not was then changed = true end
     end
@@ -346,10 +362,21 @@ local function OnTooltipShow(tt)
   local map, px, py = ns.PlayerPos()
   local count = 0
   if map then
-    local p, was = ns.MarkSeen(map, px, py, def.key, 60)
-    if p and not was then ns.Changed() end
+    -- the node under the mouse can be anywhere in sight: only when one point of that kind is
+    -- near you is it surely that one
+    local near, only = 0, nil
     for _, q in ipairs(ns.Points(map)) do
-      if q.k == def.key then count = count + 1 end
+      if q.k == def.key then
+        count = count + 1
+        if ns.Dist(map, px, py, q.x, q.y) <= 45 then
+          near = near + 1
+          only = q
+        end
+      end
+    end
+    if near == 1 then
+      local p, was = ns.MarkSeen(map, only.x, only.y, def.key, 1)
+      if p and not was then ns.Changed() end
     end
   end
   if not ns.db.opt.worldTip then return end
@@ -371,7 +398,7 @@ local function OnSoftTarget()
   if not def then return end
   local map, px, py = ns.PlayerPos()
   if not map then return end
-  local p, was = ns.MarkSeen(map, px, py, def.key, 30)
+  local p, was = ns.MarkSeen(map, px, py, def.key, 15)
   if p and not was then ns.Changed() end
 end
 ns.OnSoftTarget = OnSoftTarget

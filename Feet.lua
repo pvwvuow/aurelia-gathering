@@ -24,6 +24,8 @@ local sec, others = {}, {}
 local values = {}
 local target, targetUp, targetMap, lastPick, acc = nil, false, nil, -1, 0
 local shown
+local arriveAt, arriveTarget
+local GONE_AFTER = 4 -- seconds on the spot with nothing to gather: the node is not there
 
 local function SetBlend(t)
   pcall(function() t:SetBlendMode("ADD") end)
@@ -58,6 +60,13 @@ local function Busy()
     return (UnitOnTaxi and UnitOnTaxi("player")) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player"))
   end)
   return ok and v and true or false
+end
+
+local function Casting()
+  local ok, a = pcall(function()
+    return (UnitCastingInfo and UnitCastingInfo("player")) or (UnitChannelInfo and UnitChannelInfo("player"))
+  end)
+  return ok and a ~= nil
 end
 
 -- how much a node is worth: the price of its item (TSM, Auctionator or vendor), then its skill
@@ -158,6 +167,16 @@ function ns.UpdateFeet(force)
   local name = ns.NodeName(target.k)
   local pulse = 0.5 + 0.5 * sin(now * 6)
   if dist <= ARRIVE then
+    if arriveTarget ~= target then
+      arriveTarget, arriveAt = target, time()
+    elseif targetUp and time() - arriveAt >= GONE_AFTER and not Casting() then
+      -- you stand on it and nothing could be gathered: gone (someone took it), lead to the next
+      ns.MarkGone(target)
+      target, arriveTarget = nil, nil
+      HideAll()
+      ns.Changed()
+      return
+    end
     lineL:Hide()
     lineR:Hide()
     tipGlow:Hide()
@@ -179,6 +198,7 @@ function ns.UpdateFeet(force)
     return
   end
   glow:Hide()
+  arriveTarget = nil
   -- direction on the screen: up is where the character faces
   local rel = rad(K.Angle(north, east) - 90) - face
   local dx, dy = -sin(rel), cosf(rel)
