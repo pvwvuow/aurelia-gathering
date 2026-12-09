@@ -81,7 +81,17 @@ local function PinEnter(self)
     GameTooltip:AddLine("Up now (seen " .. K.Duration(age) .. " ago)", GREEN[1], GREEN[2], GREEN[3])
   elseif st == "gathered" then
     GameTooltip:AddLine("Gathered " .. K.Duration(age) .. " ago", dim[1], dim[2], dim[3])
+    local back = ns.RespawnText and ns.RespawnText(n)
+    if back then GameTooltip:AddLine(back, dim[1], dim[2], dim[3]) end
+  else
+    local avg, cnt = nil, nil
+    if ns.RespawnOf then avg, cnt = ns.RespawnOf(n.k) end
+    if avg then
+      GameTooltip:AddLine(format("Comes back after about %s (learned from %d)", K.Duration(avg), cnt), dim[1], dim[2], dim[3])
+    end
   end
+  local dz = (ns.DangerAt and self.map) and ns.DangerAt(self.map, n.x, n.y) or 0
+  if dz > 0 then GameTooltip:AddLine(format("Danger: you were attacked here (%d)", dz), 1, 0.55, 0.3) end
   local own = n.b and n.node or (not n.b and n) or nil
   if own and (own.n or 0) > 0 then
     GameTooltip:AddLine(format("You gathered here %d times", own.n), dim[1], dim[2], dim[3])
@@ -451,6 +461,8 @@ function ns.HookMap()
   if hooked or type(f) ~= "table" or not f.HookScript then return end
   hooked = true
   f:HookScript("OnShow", function() ns.RefreshMap() end)
+  -- the Aurelia button on the map: what the maps show, at one click
+  if ns.BuildMapButton then pcall(ns.BuildMapButton, f) end
   local watch = CreateFrame("Frame", nil, f)
   local acc, lastMap, lastScale, lastW = 0, nil, nil, nil
   watch:SetScript("OnUpdate", function(_, el)

@@ -10,6 +10,8 @@
 -- above a herb or vein in reach): then the lines end right there on the screen.
 -- Smart.lua makes them calm: they rest in cities, inns and dungeons, red ones follow the
 -- tracking and fade far away or while you stand still, and "(bags full)" is said on the node.
+-- Brain.lua: red lines prefer spots where you were not attacked, a green node found gone counts
+-- for the busy zone.
 local ADDON, ns = ...
 local K = ns.K
 local sin, rad, sqrt, min, max, floor = math.sin, math.rad, math.sqrt, math.min, math.max, math.floor
@@ -99,6 +101,12 @@ local function BagNote(kind)
   return ""
 end
 
+-- "(danger)" after a spawn point where you were attacked before
+local function DangerNote(map, p)
+  if p and ns.DangerAt and ns.DangerAt(map, p.x, p.y) > 0 then return "  |cffff9040(danger)|r" end
+  return ""
+end
+
 -- how much a node is worth: the price of its item (TSM, Auctionator or vendor), then its skill
 local function Value(p)
   local def = ns.BYKEY[p.k]
@@ -153,7 +161,8 @@ local function ClearMiss(p)
 end
 
 -- the most valuable node that is up nearby (green) and the other ones (gray); with the red option
--- the nearest spawn point when nothing is up (of the kind you track, when you track one)
+-- the nearest spawn point when nothing is up (of the kind you track, when you track one). A spot
+-- where you were attacked counts as half again as far.
 local function Pick(map, px, py)
   wipe(others)
   local ups, any, dAny = {}, nil, nil
@@ -170,6 +179,7 @@ local function Pick(map, px, py)
       -- a spot you gathered at before is a sure one: it wins over a nearer one never seen
       local d = ns.Dist(map, px, py, p.x, p.y)
       if Proven(p) then d = d * 0.7 end
+      if (not dAny or d < dAny) and ns.DangerAt and ns.DangerAt(map, p.x, p.y) > 0 then d = d * 1.5 end
       if not dAny or d < dAny then any, dAny = p, d end
     end
   end
@@ -501,6 +511,7 @@ local function Update(force)
       arriveAt = time() -- the game still names the node here
     elseif targetUp and time() - arriveAt >= GONE_AFTER and not Casting() then
       -- you stand on it and nothing could be gathered: gone (someone took it), lead to the next
+      if ns.NoteTaken then ns.NoteTaken(target, map) end
       ns.MarkGone(target)
       target, arriveTarget = nil, nil
       HideAll()
@@ -575,7 +586,7 @@ local function Update(force)
   local guess = targetUp and (src == "soft" or src == "tip")
   label:SetText(format("%s  %s%d yd%s", name, guess and "~" or "", floor(dist + 0.5),
     targetUp and (guess and "  (guess: point the mouse at it)" or "") or "  (spawn point)")
-    .. (targetUp and BagNote(target.kind) or ""))
+    .. (targetUp and BagNote(target.kind) or DangerNote(map, target)))
   label:SetTextColor(c[1], c[2], c[3], la)
   label:Show()
   shown = "lines"
