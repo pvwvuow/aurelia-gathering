@@ -143,7 +143,9 @@ end
 -- the button on the world map (its map area, top left: free on every client)
 function ns.BuildMapButton(f)
   if mapBtn or type(f) ~= "table" then return mapBtn end
-  local host = (type(f.ScrollContainer) == "table" and f.ScrollContainer.GetObjectType and f.ScrollContainer) or f
+  -- a plain field of the map frame (read raw: asking a frame for a field it lacks can fail)
+  local sc = rawget(f, "ScrollContainer")
+  local host = (type(sc) == "table" and type(sc.GetObjectType) == "function") and sc or f
   local b = CreateFrame("Button", "AureliaGatherMapButton", host)
   b:SetSize(26, 26)
   b:SetFrameLevel(2300)
@@ -167,11 +169,9 @@ function ns.BuildMapButton(f)
     end
   end)
   K.Tip(b, "Aurelia: Gathering", "Click: what the maps show (herbs, ore, pins, their size, routes).\nRight-click: every herb and ore on the maps off or on.")
-  if f.HookScript then
-    f:HookScript("OnHide", function()
-      if menu and menu.fromMap then menu:Hide() end
-    end)
-  end
+  f:HookScript("OnHide", function()
+    if menu and menu.fromMap then menu:Hide() end
+  end)
   mapBtn = b
   ns.RefreshMapButton()
   return b

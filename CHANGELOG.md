@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.15.0
+
+- A button on the world map (top left, the Aurelia sigil): click it for a small menu of what the
+  maps show: herbs, ore, nodes on the world map and on the minimap, frames or icons, nodes with no
+  skill-up left, the pin size (- / +), the routes, the guide lines, the session panel. "Hide all"
+  turns every herb and ore on the maps off and on again; a right-click on the button does the
+  same. The sigil is gray while they are off. Right-click on the Aurelia minimap button (or
+  /agather menu) opens the same menu.
+- Live route: a stop whose nodes were all just gathered (by you or your group, or found gone) is
+  skipped, and the arrow says how many it skipped.
+- Gold route: through the kinds of the zone that are worth the most, the cheapest third left out.
+- Farm goal: right-click a node in the Guide tab (or /agather goal 40 peacebloom). The panel counts
+  it ("Goal: Peacebloom 23/40"), one warning when it is reached, and the Goal button of the Route tab
+  builds a route through that node only. /agather goal off clears it.
+- Respawn times: the addon learns how long each kind of node takes to come back (from the nodes
+  you gathered and saw up again). The map tooltip of a gathered node says when it is back.
+- Busy zones: a green node you came to and found gone was taken by someone else. When that is 40%
+  of your last nodes there, the panel says so and the chat names your best other zone, once.
+- Your zones: nodes and gold per hour for every zone you gathered in, in the Zones tab, and your
+  best zones on top.
+- Danger: a fight or a death while you are out gathering marks the spot (7 days). Red lines prefer
+  other spots, the label says "(danger)" and the map tooltip how often.
+- Skill: the panel tells about how many nodes are left to your skill cap, and the chat says once
+  when it is time for the trainer.
+- Group: other Aurelia users in your party or raid get your gathers (gray for them) and the nodes
+  you see up on the minimap (green for them). Not in dungeons. Option "Share gathers and nodes
+  seen up with my group".
+- /agather bind ctrl-t (any key): that key switches Find Herbs / Find Minerals.
+
 ## 0.14.0
 
 - Calm guide lines: they rest in cities, inns and dungeons, where nothing grows (option "Guide
