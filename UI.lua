@@ -29,7 +29,13 @@ local function SkillText(kind)
   local t = format("%s %d/%d", ns.KindName(kind), s.rank, s.max)
   local ss = ns.cur.session.skill[kind]
   if ss and ss.from and s.rank > ss.from then t = t .. format("  |cff80d080+%d|r", s.rank - ss.from) end
-  if ns.SkillGated() and s.max > 0 and s.rank >= s.max then t = t .. "  |cffe6c77a(cap: trainer)|r" end
+  if ns.SkillGated() and s.max > 0 and s.rank >= s.max then
+    t = t .. "  |cffe6c77a(cap: trainer)|r"
+  else
+    local eta, to
+    if ns.SkillEta then eta, to = ns.SkillEta(kind) end
+    if eta then t = t .. format("  |cff9a968f~%d nodes to %d|r", eta, to) end
+  end
   return t
 end
 
@@ -42,7 +48,9 @@ function ns.TipText()
     if x then t[#t + 1] = x end
   end
   if s.nodes > 0 then t[#t + 1] = format("%d nodes in %s, %s", s.nodes, K.Duration(st.active), K.Money(st.value)) end
-  t[#t + 1] = "Click: window.  Right-click: session panel."
+  local g = ns.GoalText and ns.GoalText()
+  if g then t[#t + 1] = g end
+  t[#t + 1] = "Click: window.  Right-click: what the maps show."
   return table.concat(t, "\n")
 end
 
@@ -119,7 +127,7 @@ local function BuildHUD()
   end
   hud.track = K.Button(hud, "Track: -", 128, 20, function() ns.ToggleTracking() end)
   hud.track:SetPoint("BOTTOMLEFT", hud, "BOTTOMLEFT", 8, 8)
-  K.Tip(hud.track, "Find Herbs / Find Minerals", "Click to switch the minimap tracking between herbs and ore. Not in combat. If your game client refuses, the tracking menu of the minimap still works. /agather track does the same.")
+  K.Tip(hud.track, "Find Herbs / Find Minerals", "Click to switch the minimap tracking between herbs and ore. Not in combat. If your game client refuses, the tracking menu of the minimap still works. /agather track does the same, /agather bind <key> gives it a key.")
   hud.open = K.Button(hud, "Window", 58, 20, function() ns.ToggleWindow() end)
   hud.open:SetPoint("LEFT", hud.track, "RIGHT", 4, 0)
   hud.new = K.Button(hud, "New", 40, 20, function()
@@ -161,6 +169,11 @@ function ns.RefreshHUD()
   if st.value > 0 then
     rows[#rows + 1] = { text = "Value " .. K.Money(st.value) .. "  |cff9a968f(" .. K.Plain(K.Money(st.valuePerHour)) .. " /h)|r" }
   end
+  local goal = ns.GoalText and ns.GoalText()
+  if goal then rows[#rows + 1] = { text = "|cffe6c77a" .. goal .. "|r" } end
+  local map = ns.PlayerPos()
+  local crowd = map and ns.CrowdText and ns.CrowdText(map, true)
+  if crowd then rows[#rows + 1] = { text = "|cffff9040" .. crowd .. "|r" } end
   for _, it in ipairs(st.items) do
     if #rows >= HUD_LINES then break end
     rows[#rows + 1] = { icon = ItemIcon(it.id), text = format("%s  |cffe6c77ax%d|r", ItemName(it.id), it.n) }
@@ -203,7 +216,7 @@ local function BuildArrow()
   arrow.tex:SetPoint("TOP", arrow, "TOP", 0, 0)
   arrow.text = K.Text(arrow, 12, C.gold, "CENTER")
   arrow.text:SetPoint("TOP", arrow, "TOP", 0, -50)
-  K.Tip(arrow, "Next stop of the route", "Drag to move. The Route tab builds, reverses or clears the route.")
+  K.Tip(arrow, "Next stop of the route", "Drag to move. The Route tab builds, reverses or clears the route. Stops whose nodes were all just gathered are skipped.")
   arrow:Hide()
 end
 
@@ -222,7 +235,8 @@ function ns.UpdateArrow()
   else
     arrow.tex:Hide()
   end
-  arrow.text:SetText(format("%d yd   %d/%d", floor(nav.dist + 0.5), nav.idx, nav.n))
+  arrow.text:SetText(format("%d yd   %d/%d", floor(nav.dist + 0.5), nav.idx, nav.n)
+    .. (((nav.skipped or 0) > 0) and format("\n|cff9a968f%d empty skipped|r", nav.skipped) or ""))
   if not arrow:IsShown() then arrow:Show() end
 end
 
@@ -328,13 +342,14 @@ local function BuildGuide(p)
   bm:SetPoint("LEFT", bh, "RIGHT", 6, 0)
   local hint = K.Text(p, 11, C.dim, "RIGHT")
   hint:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, -5)
-  hint:SetText("Click a row to show or hide that node on the maps")
+  hint:SetText("Click: show or hide on the maps.  Right-click: farm goal (20)")
   local head = K.Text(p, 14, C.gold)
   head:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -32)
   local adv = Wrap(p, 12, C.text, -52, 44)
   local zones = Wrap(p, 12, C.dim, -98, 30)
   local list = K.List(p, 20, function(L)
     local r = K.Row(L)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r.mark = K.Tex(r, "ARTWORK", C.dim)
     r.mark:SetSize(8, 8)
     r.mark:SetPoint("LEFT", r, "LEFT", 4, 0)
@@ -346,9 +361,13 @@ local function BuildGuide(p)
     r.state:SetPoint("LEFT", r, "LEFT", 256, 0)
     r.where = K.Text(r, 12, C.dim, "RIGHT")
     r.where:SetPoint("RIGHT", r, "RIGHT", 0, 0)
-    r:SetScript("OnClick", function(self)
+    r:SetScript("OnClick", function(self, btn)
       local key = self.key
       if not key then return end
+      if btn == "RightButton" then
+        if ns.SetGoal and not ns.SetGoal(key, 20) then K.Print("this node gives no known item: no farm goal for it.") end
+        return
+      end
       local hide = ns.db.opt.hide
       hide[key] = (not hide[key]) and true or nil
       ns.Changed()
@@ -358,7 +377,9 @@ local function BuildGuide(p)
     local def = row.def
     r.key = row.key
     local hidden = ns.db.opt.hide[row.key]
-    r.name:SetText(ns.NodeName(row.key) .. (hidden and "  |cff6f6b66(hidden)|r" or ""))
+    local g = ns.db.goal
+    local isGoal = type(g) == "table" and g.key == row.key
+    r.name:SetText(ns.NodeName(row.key) .. (hidden and "  |cff6f6b66(hidden)|r" or "") .. (isGoal and "  |cffe6c77a(goal)|r" or ""))
     local col = def and ns.SkillGated() and ns.SkillColor(def.skill, ns.Rank(guideKind)) or nil
     local c = (col and ns.COLOR[col]) or C.dim
     r.mark:SetColorTexture(c[1], c[2], c[3], 1)
@@ -403,14 +424,26 @@ local function BuildRoutePage(p)
     x = x + w + 6
     return b
   end
-  local function Make(mode)
-    local ok, msg = ns.BuildRoute(mode)
+  local function Make(mode, opts)
+    local ok, msg = ns.BuildRoute(mode, false, opts)
     if not ok then K.Print(msg) end
     page[3]()
   end
   Btn("Herb route", 100, function() Make("herb") end)
   Btn("Ore route", 92, function() Make("ore") end)
   Btn("Both", 60, function() Make("both") end)
+  local gold = Btn("Gold", 60, function() Make(ns.GoldMode(), { gold = true }) end)
+  K.Tip(gold, "Gold route", "Through the kinds of this zone that are worth the most (auction or vendor price): the cheapest third is left out. Nodes without skill-ups are in.")
+  local goalB = Btn("Goal", 60, function()
+    local g = ns.db.goal
+    if type(g) ~= "table" or not g.key then
+      K.Print("no farm goal yet: right-click a node in the Guide tab, or /agather goal 20 peacebloom.")
+      return
+    end
+    local def = ns.BYKEY[g.key]
+    Make(def and def.kind or "both", { key = g.key })
+  end)
+  K.Tip(goalB, "Goal route", "Only through the spots of your farm goal (right-click a node in the Guide tab).")
   Btn("Reverse", 74, function() ns.ReverseRoute() end)
   Btn("Clear", 60, function() ns.ClearRoute() end)
   local checks = {}
@@ -431,15 +464,19 @@ local function BuildRoutePage(p)
     cb:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -94 - (i - 1) * 24)
     checks[#checks + 1] = cb
   end
-  local note = Wrap(p, 11, C.dim, -244, 110)
+  local goal = Wrap(p, 12, C.gold, -244, 30)
+  local note = Wrap(p, 11, C.dim, -280, 110)
   note:SetText("The route is a closed loop through the spawn points of this zone, grouped into stops of 35 yards. "
+    .. "It is live: a stop whose nodes were all just gathered (by you, your group, or found gone) is skipped. "
     .. "On the minimap every spawn point is a small open frame: when the game's yellow dot is inside, the node is there. "
-    .. "Point at the yellow dot and the frame turns green (the game does not tell addons where its dots are, its tooltip "
-    .. "does). Gray frames were just gathered.\n\nGuide lines: green with the item to the most valuable node that is up, "
-    .. "a thin gray line to each other one. They get shorter as you come closer and the spot glows when you stand "
-    .. "on it. /agather feet <offset> moves them up or down (default -40), /agather lines turns them off.")
+    .. "Point at the yellow dot and the frame turns green. Gray frames were just gathered.\n\nGuide lines: green with the "
+    .. "item to the most valuable node that is up, a thin gray line to each other one. /agather feet <offset> moves "
+    .. "them up or down (default -40), /agather lines turns them off.")
   page[3] = function()
     info:SetText(ns.RouteInfo())
+    local g = ns.GoalText and ns.GoalText()
+    goal:SetText(g and (g .. "   |cff9a968f(/agather goal off clears it)|r")
+      or "|cff9a968fNo farm goal. Right-click a node in the Guide tab (or /agather goal 20 peacebloom), then Goal builds a route through it only.|r")
     for _, cb in ipairs(checks) do cb.Refresh() end
   end
 end
@@ -448,12 +485,17 @@ local function BuildZones(p)
   local hint = K.Text(p, 12, C.dim)
   hint:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
   hint:SetText("Nodes you gathered or saw yourself, per zone. Right-click a pin on the map to forget one node.")
+  local best = K.Text(p, 12, C.gold)
+  best:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -20)
+  best:SetPoint("RIGHT", p, "RIGHT", 0, 0)
   local list = K.List(p, 24, function(L)
     local r = K.Row(L)
     r.name = K.Text(r, 12)
     r.name:SetPoint("LEFT", r, "LEFT", 4, 0)
     r.cnt = K.Text(r, 12, C.dim)
-    r.cnt:SetPoint("LEFT", r, "LEFT", 260, 0)
+    r.cnt:SetPoint("LEFT", r, "LEFT", 230, 0)
+    r.rate = K.Text(r, 12, C.dim)
+    r.rate:SetPoint("LEFT", r, "LEFT", 380, 0)
     r.del = K.Button(r, "Forget", 64, 18, function(self)
       local m = self:GetParent().map
       if m then
@@ -466,8 +508,11 @@ local function BuildZones(p)
     r.map = z.map
     r.name:SetText(z.name)
     r.cnt:SetText(format("%d herbs  -  %d ore", z.herb, z.ore))
+    local nph, vph
+    if ns.ZoneRate then nph, vph = ns.ZoneRate(z.map) end
+    r.rate:SetText(nph and format("%d/h  %s/h", floor(nph + 0.5), K.Money(vph)) or "")
   end)
-  list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -24)
+  list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -44)
   list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
   local empty = K.Text(p, 12, C.dim, "CENTER")
   empty:SetPoint("CENTER", p, "CENTER", 0, 0)
@@ -475,6 +520,14 @@ local function BuildZones(p)
     local rows = ns.ZoneRows()
     list.SetData(rows)
     empty:SetText(#rows == 0 and "Nothing found yourself yet. Gather herbs and ore: every node goes on your map." or "")
+    local top = ns.BestOwnZones and ns.BestOwnZones(3) or {}
+    if #top > 0 then
+      local parts = {}
+      for _, z in ipairs(top) do parts[#parts + 1] = format("%s (%d nodes/h)", z.name, floor(z.nph + 0.5)) end
+      best:SetText("Your best zones: " .. table.concat(parts, ",  "))
+    else
+      best:SetText("|cff9a968fYour best zones show here after 10 minutes of gathering in a zone.|r")
+    end
   end
 end
 
@@ -486,6 +539,7 @@ local OPTIONS = {
   { "feet", "Guide lines at your feet to the nodes that are up" },
   { "quietTown", "Guide lines rest in cities, inns and dungeons" },
   { "bagWarn", "Tell me before my bags are full (2 slots left, then full)" },
+  { "partyShare", "Share gathers and nodes seen up with my group (Aurelia users)" },
   { "worldTip", "Skill line on herb and ore tooltips in the world" },
   { "alerts", "Warning and sound when a rare node is up (Black Lotus ...)" },
   { "herb", "Show herbs" },
@@ -504,6 +558,7 @@ local function BuildOptions(p)
       if key == "builtin" then ns.ResetSpawns() end
       if key == "bagWarn" and v and ns.CheckBags then ns.CheckBags() end
       ns.Changed()
+      if ns.RefreshMapMenu then ns.RefreshMapMenu() end
     end)
     cb:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -2 - (i - 1) * 24)
     checks[#checks + 1] = cb
@@ -522,6 +577,8 @@ local function BuildOptions(p)
     ns.Changed()
   end)
   unhide:SetPoint("LEFT", wipeAll, "RIGHT", 8, 0)
+  local mapMenu = K.Button(p, "Map menu", 100, 22, function() ns.ToggleMapMenu() end)
+  mapMenu:SetPoint("LEFT", unhide, "RIGHT", 8, 0)
   local note = K.Text(p, 11, C.dim)
   note:SetPoint("BOTTOMLEFT", wipeAll, "TOPLEFT", 0, 6)
   note:SetText("Prices: TSM or Auctionator when installed, otherwise the vendor price. Spawn data: CMaNGOS (GPL-3.0).")
@@ -565,11 +622,33 @@ local function Slash(msg)
     ns.ShowPage(4)
   elseif cmd == "options" then
     ns.ShowPage(5)
+  elseif cmd == "menu" or cmd == "map" then
+    ns.ToggleMapMenu()
   elseif cmd == "track" then
     ns.ToggleTracking()
   elseif cmd == "lines" then
     ns.db.opt.feet = not ns.db.opt.feet
     K.Print(ns.db.opt.feet and "guide lines on." or "guide lines off.")
+  elseif cmd:find("^goal") then
+    local rest = strtrim(cmd:sub(5))
+    if rest == "" then
+      K.Print(ns.GoalText() or "no farm goal. /agather goal 20 peacebloom sets one, /agather goal off clears it.")
+    elseif rest == "off" or rest == "clear" then
+      ns.ClearGoal()
+      K.Print("farm goal cleared.")
+    else
+      local n, name = rest:match("^(%d+)%s+(.+)$")
+      ns.GoalByName(name or rest, tonumber(n) or 20)
+    end
+  elseif cmd:find("^bind") then
+    local key = strtrim(cmd:sub(5))
+    if key == "" then
+      K.Print("/agather bind <key> (for example /agather bind ctrl-t): that key switches Find Herbs / Find Minerals. /agather bind off removes it.")
+    elseif key == "off" then
+      ns.BindTracking(nil)
+    else
+      ns.BindTracking(key)
+    end
   elseif cmd:find("^feet") then
     local n = tonumber(cmd:match("^feet%s+(%-?%d+)$") or "")
     if n then
@@ -583,9 +662,10 @@ local function Slash(msg)
     local ok, m = ns.BuildRoute((cmd == "herbs") and "herb" or cmd)
     K.Print(ok and "building the route..." or m)
   else
-    K.Print("/agather  window   |  /agather hud  session panel on/off")
+    K.Print("/agather  window   |  /agather hud  session panel on/off  |  /agather menu  what the maps show")
     K.Print("/agather guide | route | zones | options | new | track")
     K.Print("/agather herbs | ore | both  build a route for this zone")
+    K.Print("/agather goal 20 peacebloom  farm goal  |  /agather bind ctrl-t  key for the tracking switch")
     K.Print("/agather lines  guide lines on/off  |  /agather feet <offset>  move them")
   end
 end
@@ -605,12 +685,10 @@ function ns.BuildUI()
     if page[i] then page[i]() end
   end)
   win:SetScript("OnShow", function() tabs.Select(tabs.current or 1) end)
+  -- the Aurelia minimap button: click the window, right-click what the maps show
   ns.mm = K.MinimapButton(K.ICON, ns.db.opt.minimap, function(btn)
     if btn == "RightButton" then
-      local o = ns.db.opt
-      o.hud = not o.hud
-      if o.hud then o.hudAuto = false end
-      ns.RefreshHUD()
+      if ns.ToggleMapMenu then ns.ToggleMapMenu() end
     else
       ns.ToggleWindow()
     end

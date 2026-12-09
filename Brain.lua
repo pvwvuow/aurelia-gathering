@@ -248,10 +248,14 @@ function ns.SetGoal(key, count)
 end
 
 function ns.GoalByName(name, count)
-  name = tostring(name or "")
+  name = strtrim(tostring(name or ""))
+  local l = name:lower()
+  if l == "" then
+    K.Print("name the herb or ore: /agather goal 20 peacebloom")
+    return false
+  end
   local def = ns.DefByName(name)
   if not def then
-    local l = name:lower()
     for _, d in ipairs(ns.NODES or {}) do
       local iname = d.item and ItemName(d.item)
       if (iname and iname:lower() == l) or (type(d.name) == "string" and d.name:lower():find(l, 1, true)) then
@@ -260,7 +264,7 @@ function ns.GoalByName(name, count)
       end
     end
   end
-  if not def or l == "" then
+  if not def then
     K.Print('no herb or ore called "' .. name .. '".')
     return false
   end

@@ -1,7 +1,8 @@
 -- Aurelia Gathering: the data side. Notices every herb and ore you gather (any client, any game
 -- language), remembers where the node was, counts the session (items, value, skill-ups) and reads
 -- your Herbalism and Mining skill. Spawns.lua knows the built-in spawn points and the live state,
--- Route.lua the routes, Pins.lua draws, UI.lua is the panel and the window.
+-- Route.lua the routes, Pins.lua draws, UI.lua is the panel and the window, Brain.lua learns from
+-- every gather (ns.OnGathered).
 local ADDON, ns = ...
 local K = ns.K
 ns.title = "Aurelia: Gathering"
@@ -24,6 +25,7 @@ local DEFAULTS = {
     mmPins = true, mapPins = true, worldTip = true, hud = true, hudAuto = true,
     herb = true, ore = true, gray = true, pin = 14, builtin = true, alerts = true,
     arrow = true, routeMini = true, routeMap = true, routeSkill = true, routeReverse = false,
+    partyShare = true,
     hide = {},
   },
   nodes = {}, alias = {}, names = {}, chars = {}, routes = {}, hudPos = {}, winPos = {}, arrowPos = {},
@@ -492,6 +494,7 @@ end
 -- Starting a cast does not mark any point green: the point nearest to you may be another one,
 -- and a green ghost would stay behind when the gathered node turns gray.
 local pending
+local hookFailed = false
 
 function ns.TooltipNode()
   local fs = _G.GameTooltipTextLeft1
@@ -518,6 +521,17 @@ local function Finish(p, items, isNode)
     if ns.MarkGathered then ns.MarkGathered(p.map, p.x, p.y, key) end
   end
   AddToSession(p.kind, items)
+  -- what the addon learns from the gather (zone rates, farm goal, group): never in the way of it
+  if ns.OnGathered then
+    local ok, err = pcall(ns.OnGathered, p, items, isNode, key)
+    if not ok then
+      ns.Diag("after the gather: " .. tostring(err))
+      if not hookFailed then
+        hookFailed = true
+        K.Print("a helper step after the gather failed (the gather counts). /agwhy shows it: please send it.")
+      end
+    end
+  end
   C_Timer.After(1, function()
     ns.ReadSkills()
     ns.Changed()
