@@ -8,6 +8,8 @@
 -- (/agather feet <offset> moves them) and point the way relative to where your character faces.
 -- The one exact place the game gives is the name plate of its interact target (the icon it puts
 -- above a herb or vein in reach): then the lines end right there on the screen.
+-- Smart.lua makes them calm: they rest in cities, inns and dungeons, red ones follow the
+-- tracking and fade far away or while you stand still, and "(bags full)" is said on the node.
 local ADDON, ns = ...
 local K = ns.K
 local sin, rad, sqrt, min, max, floor = math.sin, math.rad, math.sqrt, math.min, math.max, math.floor
@@ -17,6 +19,7 @@ local MAX_RANGE = 600 -- yards: nodes seen up farther away than this are not led
 local OTHERS = 4 -- thin gray lines to the other nodes that are up
 local ARRIVE = 3 -- yards: you stand on the node
 local NEAR = 15 -- yards: the glow starts to show at the tip
+local RED_FAR = 120 -- yards: a red spawn point farther away gets fainter, thinner lines
 local GREEN = { 0.3, 1, 0.35 }
 local RED = { 1, 0.27, 0.22 }
 local GRAY = { 0.75, 0.75, 0.75 }
@@ -90,6 +93,12 @@ local function Casting()
   return ok and a ~= nil
 end
 
+-- "(bags full)" after the name of a node that is up, when the bags cannot take a new stack
+local function BagNote(kind)
+  if kind and ns.BagsFull and ns.BagsFull(kind) then return "  |cffff5040(bags full)|r" end
+  return ""
+end
+
 -- how much a node is worth: the price of its item (TSM, Auctionator or vendor), then its skill
 local function Value(p)
   local def = ns.BYKEY[p.k]
@@ -144,7 +153,7 @@ local function ClearMiss(p)
 end
 
 -- the most valuable node that is up nearby (green) and the other ones (gray); with the red option
--- the nearest spawn point when nothing is up
+-- the nearest spawn point when nothing is up (of the kind you track, when you track one)
 local function Pick(map, px, py)
   wipe(others)
   local ups, any, dAny = {}, nil, nil
@@ -156,7 +165,8 @@ local function Pick(map, px, py)
         local d = ns.Dist(map, px, py, p.x, p.y)
         if d <= MAX_RANGE then ups[#ups + 1] = { p = p, d = d, v = Value(p) } end
       end
-    elseif st ~= "gathered" and ns.Visible(p) and ns.RouteUsable(p, false) and not ns.Skipped(p) then
+    elseif st ~= "gathered" and ns.Visible(p) and ns.RouteUsable(p, false) and not ns.Skipped(p)
+      and (not ns.RedKindOk or ns.RedKindOk(p.kind)) then
       -- a spot you gathered at before is a sure one: it wins over a nearer one never seen
       local d = ns.Dist(map, px, py, p.x, p.y)
       if Proven(p) then d = d * 0.7 end
@@ -374,7 +384,7 @@ local function DrawAim(def, ax, ay, now, mode, note)
   DrawMark(def, ax, ay, now, gray)
   label:ClearAllPoints()
   label:SetPoint("CENTER", f, "CENTER", 0, -18)
-  label:SetText(ns.NodeName(def.key) .. (note and (": " .. note) or ""))
+  label:SetText(ns.NodeName(def.key) .. (note and (": " .. note) or "") .. (gray and "" or BagNote(def.kind)))
   label:SetTextColor(c[1], c[2], c[3], 1)
   label:Show()
   shown = "aim"
@@ -399,6 +409,13 @@ local function Update(force)
     HideAll()
     return
   end
+  -- cities, inns and dungeons: nothing grows there, the lines rest (option quietTown)
+  if ns.QuietReason and ns.QuietReason() then
+    arriveTarget = nil
+    HideAll()
+    return
+  end
+  local idle = ns.Idle and ns.Idle(map, px, py) or false
   local now = GetTime()
   if force or not target or targetMap ~= map or now - lastPick > 0.25 then
     target, targetUp = Pick(map, px, py)
@@ -504,7 +521,7 @@ local function Update(force)
     icon:Show()
     label:ClearAllPoints()
     label:SetPoint("TOP", icon, "BOTTOM", 0, -2)
-    label:SetText(targetUp and (name .. ": here") or (name .. ": the spawn point is here, the node is not up"))
+    label:SetText(targetUp and (name .. ": here" .. BagNote(target.kind)) or (name .. ": the spawn point is here, the node is not up"))
     label:SetTextColor(c[1], c[2], c[3], 1)
     label:Show()
     shown = "glow"
@@ -522,7 +539,13 @@ local function Update(force)
   local spread = min(16, max(7, dist / 5))
   local tx, ty = dx * L, dy * L
   lastLen = L
-  local a = targetUp and 0.9 or 0.75
+  local a, la = targetUp and 0.9 or 0.75, 1
+  if not targetUp then
+    -- red is only a spawn point: quieter far away, and much quieter while you stand still
+    -- (talking, trading, waiting). Green stays bright: that node is there.
+    if dist > RED_FAR then a, thick = 0.45, min(thick, 2) end
+    if idle then a, la = a * 0.35, 0.45 end
+  end
   Line(lineL, -spread, 0, tx, ty, thick, c, a)
   Line(lineR, spread, 0, tx, ty, thick, c, a)
   if dist <= NEAR then
@@ -551,8 +574,9 @@ local function Update(force)
   local _, _, src = ns.State(target)
   local guess = targetUp and (src == "soft" or src == "tip")
   label:SetText(format("%s  %s%d yd%s", name, guess and "~" or "", floor(dist + 0.5),
-    targetUp and (guess and "  (guess: point the mouse at it)" or "") or "  (spawn point)"))
-  label:SetTextColor(c[1], c[2], c[3], 1)
+    targetUp and (guess and "  (guess: point the mouse at it)" or "") or "  (spawn point)")
+    .. (targetUp and BagNote(target.kind) or ""))
+  label:SetTextColor(c[1], c[2], c[3], la)
   label:Show()
   shown = "lines"
 end
@@ -606,6 +630,14 @@ function ns.FeetWhy()
   out[#out + 1] = "position: " .. (map and format("map %d  %.1f %.1f", map, px * 100, py * 100) or "unknown here (instance?)")
   out[#out + 1] = "facing: " .. (ns.FacingAny() and "readable" or "NOT readable here: no lines")
   out[#out + 1] = "combat, taxi or dead: " .. (Busy() and "YES: lines hidden" or "no")
+  local quiet = ns.QuietReason and ns.QuietReason()
+  out[#out + 1] = "quiet place: " .. (quiet and (quiet .. ": lines rest (option in the Options tab)") or "no")
+  local tk = ns.TrackedKind and ns.TrackedKind()
+  out[#out + 1] = "tracking: " .. ((tk == "herb" and "Find Herbs (red lines: herbs only)")
+    or (tk == "ore" and "Find Minerals (red lines: ore only)") or "none read (red lines: both kinds)")
+  local fh = ns.FreeSlots and ns.FreeSlots("herb")
+  local fo = ns.FreeSlots and ns.FreeSlots("ore")
+  out[#out + 1] = format("free bag slots: herbs %s, ore %s", tostring(fh or "?"), tostring(fo or "?"))
   if map then
     local pts = ns.Points(map)
     local up, list = 0, {}
@@ -670,6 +702,8 @@ function ns.BuildFeet()
   if f then return end
   local o = ns.db.opt
   if o.feet == nil then o.feet = true end
+  if o.quietTown == nil then o.quietTown = true end
+  if o.bagWarn == nil then o.bagWarn = true end
   f = CreateFrame("Frame", "AureliaGatherFeet", UIParent)
   f:SetSize(2, 2)
   f:SetFrameStrata("BACKGROUND")
@@ -704,6 +738,10 @@ function ns.BuildFeet()
   end
   SLASH_AURELIAGATHERWHY1 = "/agwhy"
   SlashCmdList.AURELIAGATHERWHY = function() ns.FeetWhy() end
+  -- the bags once after login (the skills are read by then); after that every bag change
+  C_Timer.After(5, function()
+    if ns.CheckBags then ns.CheckBags() end
+  end)
   f:SetScript("OnUpdate", function(_, el)
     acc = acc + (tonumber(el) or 0)
     if acc < 0.03 then return end

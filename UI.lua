@@ -484,6 +484,8 @@ local OPTIONS = {
   { "mmFrames", "Minimap: small open frames (the yellow dot shows inside), not icons" },
   { "mapPins", "Nodes on the world map" },
   { "feet", "Guide lines at your feet to the nodes that are up" },
+  { "quietTown", "Guide lines rest in cities, inns and dungeons" },
+  { "bagWarn", "Tell me before my bags are full (2 slots left, then full)" },
   { "worldTip", "Skill line on herb and ore tooltips in the world" },
   { "alerts", "Warning and sound when a rare node is up (Black Lotus ...)" },
   { "herb", "Show herbs" },
@@ -500,6 +502,7 @@ local function BuildOptions(p)
     local cb = K.Check(p, o[2], function() return ns.db.opt[key] end, function(v)
       ns.db.opt[key] = v and true or false
       if key == "builtin" then ns.ResetSpawns() end
+      if key == "bagWarn" and v and ns.CheckBags then ns.CheckBags() end
       ns.Changed()
     end)
     cb:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -2 - (i - 1) * 24)

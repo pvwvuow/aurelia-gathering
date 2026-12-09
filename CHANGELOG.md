@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.0
+
+- Calm guide lines: they rest in cities, inns and dungeons, where nothing grows (option "Guide
+  lines rest in cities, inns and dungeons").
+- Red lines (a spawn point not seen up) follow your tracking: with Find Herbs on they lead to herbs
+  only, with Find Minerals to ore only, the kind whose yellow dots you can check. Farther than 120
+  yards they are thinner and fainter, and when you stand still for 8 seconds (talking, trading,
+  waiting) they fade. Green lines stay as bright as before: that node is there.
+- Bag watch: a word in the chat when 2 bag slots are left for herbs or ore (herb and mining bags
+  count, and the reagent bag on Retail), one warning when they are full, and "(bags full)" beside
+  the green node. Never said again until there is room (option "Tell me before my bags are full").
+- /agwhy shows whether you are in a quiet place, the tracking the red lines follow and your free
+  bag slots.
+
 ## 0.13.0
 
 - The addon learns your server: a spawn point found empty three times where you never gathered is
